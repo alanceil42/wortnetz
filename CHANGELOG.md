@@ -7,6 +7,9 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- 165 more bonus words that the word list holds but the dictionary took for names (LIDO, MATHE,
+  CASANOVA, HERTZ); never targets.
+
 ## 0.3 - 2026-11-28
 
 A fuller word list and a new year of boards.
