@@ -9,6 +9,7 @@ import { expected, factorOf, ratios, fmt } from '../core/timing.js';
 import { berlinDate, dayMap, reached, streak, shortDay, runOut, longDate } from '../core/days.js';
 import * as rec from '../core/records.js';
 import { backupFileName } from '../core/filename.js';
+import { shareText, pageUrl } from '../core/share.js';
 import { homeScreenStep, isIPad } from '../core/platform.js';
 import { loadState, saveState, storageOk, errorStore } from './store.js';
 import { haptic, KIND as HAPTICS } from './haptics.js';
@@ -428,6 +429,7 @@ function showEnd(e) {
 	const s = rec.stats(ST), days = streak(s.onTime, TODAY);
 	$('eTiles').innerHTML = [[e.found.length, plural(e.found.length, 'Wort', 'Wörter')], [e.hints, plural(e.hints, 'Tipp', 'Tipps')], [days, plural(days, 'Tag Serie', 'Tage Serie')]].map(tileHtml).join('');
 	$('eFound').innerHTML = e.found.map(w => `<span class="chip">${esc(w)}</span>`).join('') + e.bonus.map(w => `<span class="chip b">${esc(w)}</span>`).join('');
+	$('bShare').hidden = !!e.replay;	// a replay's time doesn't count: the line is the first solve's
 	const next = nextOpen(e.date);
 	$('bNext').hidden = !next;
 	$('bNext').dataset.date = next || '';
@@ -511,6 +513,35 @@ function endWords() {
 $('eView').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; endView = b.dataset.v; endWords(); });
 $('bAgain').addEventListener('click', () => { if (endG) openDay(endG.date, { fresh: true }); });
 $('bNext').addEventListener('click', () => { const d = $('bNext').dataset.date; if (d) openDay(d); });
+/**
+ * Teilen: the day, the time and the hints, no word. On a phone the share sheet (as Backup's file:
+ * the chat apps and Kopieren); elsewhere, or where the sheet fails, onto the clipboard.
+ */
+$('bShare').addEventListener('click', async () => {
+	const e = endG; if (!e || e.replay) return;
+	const text = shareText({ date: e.date, ms: e.final, hints: e.hints, hideTime: ST.settings.hideTime, url: pageUrl(location.href) });
+	if (matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
+		try { await navigator.share({ text }); return; } catch (err) {
+			if (err && err.name === 'AbortError') return;	// closed by the player
+			errorLog.add('share', String(err && err.message || err));
+		}
+	}
+	if (await copyText(text)) toast('Kopiert.');
+	else toast('Kopieren geht in diesem Browser nicht.', { warn: true });
+});
+/** onto the clipboard; older browsers: a hidden textarea and execCommand (as xxl-scorer and catch-triage) */
+async function copyText(text) {
+	try { await navigator.clipboard.writeText(text); return true; } catch { /* fall back */ }
+	const ta = document.createElement('textarea');
+	ta.value = text; ta.setAttribute('readonly', '');
+	// properties, not a style attribute: the Content-Security-Policy blocks those
+	ta.style.position = 'fixed'; ta.style.opacity = '0';
+	document.body.append(ta); ta.select(); ta.setSelectionRange(0, text.length);
+	let ok = false;
+	try { ok = document.execCommand('copy'); } catch { /* nothing left to try */ }
+	ta.remove();
+	return ok;
+}
 
 // ---------- the first run ----------
 /**

@@ -32,6 +32,7 @@ const FILES = [
 	'src/core/game.js',
 	'src/core/platform.js',
 	'src/core/records.js',
+	'src/core/share.js',
 	'src/core/timing.js',
 	'src/ui/app.js',
 	'src/ui/haptics.js',
