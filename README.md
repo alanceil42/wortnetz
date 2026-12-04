@@ -72,6 +72,12 @@ It only reads puzzles/: no real day's headline shows early, nothing there change
 batch ends today, the page says new puzzles are coming. The copy (never the page itself) sends
 its stored games to the preview server; `--show [N]` prints the last N games word by word.
 
+To score the expected-time formulas against your own times:
+`node tools/formula-check.mjs BACKUP.json [--from DATE] [--to DATE]` reads a backup file (or a
+debug report) and prints, per day, your active time beside the page's formula and a draft that
+prices a word by how busy its path is, then how far each misses and the days past 1.5 x the
+year's median.
+
 ### A new batch of puzzles
 
 The generator needs word data that isn't in this repository: a lexicon built by gen/lexicon.py
