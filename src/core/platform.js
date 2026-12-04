@@ -1,4 +1,4 @@
-// What the device is, for the first run's Home Screen step and the haptics. Pure: the
+// What the device is, for the first run's Home Screen step. Pure: the
 // page passes what the browser says (user agent, touch points, the standalone flag), so the
 // rules are tested on real user agents.
 
@@ -25,16 +25,4 @@ export function isSafari({ ua = '' } = {}) {
  */
 export function homeScreenStep(env) {
 	return isIOS(env) && isSafari(env) && !env.standalone;
-}
-
-/**
- * How this device can buzz: 'vibrate' where navigator.vibrate exists on
- * a touch screen (Android), else null. Never on iOS: no browser there has a way since iOS 26.5
- * (the hidden switch control's tick only answers a finger now), whatever it claims to support.
- * @param {{ua: string, maxTouchPoints: number, hasVibrate: boolean}} env
- */
-export function hapticsKind(env) {
-	if (isIOS(env)) return null;
-	if (env.hasVibrate && env.maxTouchPoints > 0) return 'vibrate';
-	return null;
 }

@@ -46,7 +46,7 @@ are made in advance by a Python generator and shipped as JSON, a year at a time.
                                     adds its own in local/config.json
     src/core/                       the game, expected times, days, what is kept, the backup
                                     file, the example puzzle, the device; pure, tested with node
-    src/ui/                         the page: app.js, storage, first run, haptics, updates
+    src/ui/                         the page: app.js, storage, first run, updates
     src/build.js                    the version; commit and date filled in by git archive
     vendor/xxl-scorer/              a few files of xxl-scorer (debug report, file names, the
                                     Impressum link), pinned by tools/vendor.sh

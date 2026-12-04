@@ -1,7 +1,7 @@
 // wortnetz 0.2: the page. The game itself is src/core/game.js; this file draws it, takes the
 // finger, keeps what lasts (src/core/records.js through ./store.js), and holds the sheets:
 // archive, help, settings with Backup and the debug report, and 0.2's
-// plain end screen, the first run, larger type, haptics,
+// plain end screen, the first run, larger type,
 // offline with updates, the notice before the boards run out.
 
 import * as g from '../core/game.js';
@@ -12,7 +12,6 @@ import { backupFileName } from '../core/filename.js';
 import { shareText, pageUrl } from '../core/share.js';
 import { homeScreenStep, isIPad } from '../core/platform.js';
 import { loadState, saveState, storageOk, errorStore } from './store.js';
-import { haptic, KIND as HAPTICS } from './haptics.js';
 import { startIntro } from './intro.js';
 import * as upd from './update.js';
 import { startErrorLog, environment, jsFeatures, layoutFacts, saveFile } from '../../vendor/xxl-scorer/src/ui/debug.js';
@@ -63,7 +62,6 @@ function persist() {
 	save();
 }
 const gameRecord = G => ({ id: G.id, puzzle: G.puzzle, date: G.date, startedAt: G.startedAt, replay: G.replay, solved: G.solved, final: G.final, active: G.active, found: G.found.length, of: Object.keys(G.p.targets).length, bonus: G.bonus, hints: g.HINTS - G.hints, events: G.events });
-const tick = what => haptic(what, ST.settings.vibration);
 
 // ---------- puzzles, the site's config ----------
 async function loadPuzzles() {
@@ -311,12 +309,12 @@ svg.addEventListener('pointerdown', e => {
 		const t = g.tap(vis, path, i);
 		if (t.act === 'send') { tracing = true; finish(); return; }
 		if (t.act === 'back') { path = t.path; backs++; traced(); render(); return; }
-		if (t.act === 'add') { path = t.path; tick('letter'); traced(); render(); return; }
+		if (t.act === 'add') { path = t.path; traced(); render(); return; }
 		tapping = false;	// a letter that doesn't continue: a new word starts there
 	}
 	svg.setPointerCapture(e.pointerId);
 	tracing = true; path = [i]; backs = 0; down = g.activeMs(G, now()); lastPt = [x, y];
-	tick('letter'); traced(); render();
+	traced(); render();
 });
 svg.addEventListener('pointermove', e => {
 	if (!tracing) return;
@@ -329,7 +327,6 @@ svg.addEventListener('pointermove', e => {
 		path = r.path;
 	}
 	lastPt = [x, y];
-	if (path.length > len) tick('letter');
 	if (path.join() !== before) { traced(); render(); }
 });
 svg.addEventListener('pointerup', () => finish());
@@ -356,7 +353,6 @@ function finish() {
 			$('clock').append(f); setTimeout(() => f.remove(), 1400);
 		}
 	} else { say(r.w, 'Nicht in der Wortliste', 'bad'); flash(p, 'no'); }
-	tick(r.res === 'target' ? 'found' : r.res === 'bonus' ? 'bonus' : 'wrong');
 	persist();
 	render();
 	if (r.solved) solved();
@@ -563,7 +559,6 @@ function showIntro(back = null) {
 		root: $('intro'), home, ipad: isIPad(env),
 		header: (text, skip) => { $('day').textContent = text; $('bSkip').hidden = !skip; },
 		done: finish,
-		haptic: tick,
 		sizes: tileSizes,
 	});
 }
@@ -582,8 +577,6 @@ function openSheet(kind) {
 		<div class="group"><h3>Spiel</h3>
 			<label class="sw" for="sHide">Zeit ausblenden<input type="checkbox" id="sHide" ${ST.settings.hideTime ? 'checked' : ''}></label>
 			<p class="note">Keine laufende Uhr beim Spielen, am Ende keine Zeiten. Gemessen wird trotzdem, damit „erwartet“ weiter lernt.</p>
-			${HAPTICS ? `<label class="sw" for="sVib">Vibration<input type="checkbox" id="sVib" ${ST.settings.vibration ? 'checked' : ''}></label>
-			<p class="note">Ein leichtes Tippen bei jedem Buchstaben und bei jedem Wort.</p>` : ''}
 		</div>
 		<div class="group"><h3>Backup</h3>
 			<div class="two"><button class="btn" type="button" data-act="export"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg>Exportieren</button><button class="btn" type="button" data-act="import"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg>Importieren</button></div>
@@ -632,7 +625,6 @@ function wireSettings() {
 		ST.settings.hideTime = e.target.checked; save(); showClock();
 		if (endG) showEnd(endG);
 	});
-	if ($('sVib')) $('sVib').addEventListener('change', e => { ST.settings.vibration = e.target.checked; save(); tick('letter'); });
 	$('sFile').addEventListener('input', e => { ST.settings.fileName = e.target.value; save(); out(); });
 }
 $('scrim').addEventListener('click', e => { if (e.target === $('scrim')) closeSheet(); });
@@ -693,7 +685,7 @@ async function debugReport() {
 	const report = makeReport({
 		app: 'wortnetz',
 		build: buildInfo(),
-		env: { ...(await environment()), localStorageOk: storageOk(), standalone: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, haptics: HAPTICS, textScale: Math.round(textScale() * 100) / 100, sw: upd.swState() },
+		env: { ...(await environment()), localStorageOk: storageOk(), standalone: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches, textScale: Math.round(textScale() * 100) / 100, sw: upd.swState() },
 		layout: { ...layoutFacts({ elements: LAYOUT, css: ['color: color-mix(in srgb, red 50%, blue)', 'height: 1dvh', 'text-wrap: balance', 'font: -apple-system-body'] }), js: jsFeatures() },
 		errors: errorLog.entries(),
 		sections: {

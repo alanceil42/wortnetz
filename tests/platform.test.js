@@ -1,9 +1,9 @@
 // What the device is (src/core/platform.js): the first run's Home Screen step only in Safari on
-// iPhone and iPad and not from the Home Screen; the haptics' way per device. Real
+// iPhone and iPad and not from the Home Screen. Real
 // user agents, with the touch points and the standalone flag as the browser reports them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { homeScreenStep, hapticsKind, isIPad } from '../src/core/platform.js';
+import { homeScreenStep, isIPad } from '../src/core/platform.js';
 
 const UA = {
 	iphoneSafari18: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1',
@@ -50,15 +50,4 @@ test('iPad: where the Share button is', () => {
 	assert.equal(isIPad(env('ipadMobile', 5)), true);
 	assert.equal(isIPad(env('iphoneSafari26', 5)), false);
 	assert.equal(isIPad(env('ipadDesktop', 0)), false);
-});
-
-test('haptics: vibrate on Android, nothing on iPhones, iPads and desktops ', () => {
-	const h = (ua, maxTouchPoints, hasVibrate) => hapticsKind({ ua: UA[ua], maxTouchPoints, hasVibrate });
-	assert.equal(h('iphoneSafari26', 5, false), null, 'iOS 26.5 closed the switch-control tick');
-	assert.equal(h('iphoneSafari26', 5, true), null, 'an iOS browser that claims navigator.vibrate still gets nothing');
-	assert.equal(h('iphoneChrome', 5, false), null, 'every iOS browser is WebKit');
-	assert.equal(h('ipadDesktop', 5, false), null, 'iPads');
-	assert.equal(h('androidChrome', 5, true), 'vibrate');
-	assert.equal(h('macChrome', 0, true), null, 'desktop Chrome has navigator.vibrate but nothing to shake');
-	assert.equal(h('ipadDesktop', 0, false), null, 'Safari on a Mac');
 });

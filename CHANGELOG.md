@@ -13,6 +13,8 @@ that are not released yet collect under "Unreleased".
   copied.
 - 165 more bonus words that the word list holds but the dictionary took for names (LIDO, MATHE,
   CASANOVA, HERTZ); never targets.
+- No more vibration: the ticks on Android phones and the "Vibration" switch in Settings are gone.
+  iPhones never had them. Older backup files still read; their vibration setting is ignored.
 
 ## 0.3 - 2026-11-28
 
