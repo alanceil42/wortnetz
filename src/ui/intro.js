@@ -133,7 +133,7 @@ export function startIntro(o) {
 		svg.addEventListener('pointermove', e => {
 			if (!tracing) return;
 			const [x, y] = pt(e), [x0, y0] = lastPt;
-			const n = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 8)), before = path.length, was = path.join();
+			const n = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 8)), was = path.join();
 			for (let k = 1; k <= n; k++) path = g.extend(vis, path, tileAt(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n)).path;
 			lastPt = [x, y];
 			if (path.join() !== was) paint();
