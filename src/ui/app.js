@@ -320,7 +320,7 @@ svg.addEventListener('pointermove', e => {
 	if (!tracing) return;
 	const [x, y] = pt(e); const [x0, y0] = lastPt;
 	const n = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 8));
-	const before = path.join(), len = path.length;
+	const before = path.join();
 	for (let k = 1; k <= n; k++) {
 		const r = g.extend(vis, path, tileAt(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n));
 		if (r.back) backs++;
