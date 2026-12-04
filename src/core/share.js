@@ -17,12 +17,14 @@ export function pageUrl(href) {
 }
 
 /**
- * @param {{date: string, ms: number, hints: number, hideTime?: boolean, url?: string}} s
+ * @param {{date: string, ms: number, hints: number, words: number, hideTime?: boolean, url?: string}} s
  *   a first solve: the board's day (YYYY-MM-DD), its time as the end screen shows it, the hints
- *   used; hideTime leaves the time out, as the end screen does
- * @returns {string} "wortnetz Do 3.12.: 2:41, 1 Tipp", the address on a line of its own
+ *   used, the words found; hideTime leaves the time out, as the end screen does
+ * @returns {string} "wortnetz Do 3.12.: 2:41, 1 Tipp", a row of a green square per word and a
+ *   bulb per hint, the address; each on a line of its own
  */
-export function shareText({ date, ms, hints, hideTime = false, url = '' }) {
+export function shareText({ date, ms, hints, words, hideTime = false, url = '' }) {
 	const line = `wortnetz ${shortDay(date)}: ${hideTime ? 'gelöst' : fmt(ms)}, ${hintsText(hints)}`;
-	return url ? `${line}\n${url}` : line;
+	const row = '\u{1F7E9}'.repeat(words) + (hints > 0 ? ` ${'\u{1F4A1}'.repeat(hints)}` : '');
+	return [line, row, url].filter(Boolean).join('\n');
 }

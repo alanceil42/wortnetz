@@ -7,7 +7,8 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
-- Teilen on the end screen: a line with the day, your time and the hints used, and the address,
+- Teilen on the end screen: a line with the day, your time and the hints used, a row of a green
+  square per word and a bulb per hint, and the address,
   for a group chat. It names no word. On a phone the share sheet opens; elsewhere the line is
   copied.
 - 165 more bonus words that the word list holds but the dictionary took for names (LIDO, MATHE,

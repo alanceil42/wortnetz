@@ -519,7 +519,7 @@ $('bNext').addEventListener('click', () => { const d = $('bNext').dataset.date; 
  */
 $('bShare').addEventListener('click', async () => {
 	const e = endG; if (!e || e.replay) return;
-	const text = shareText({ date: e.date, ms: e.final, hints: e.hints, hideTime: ST.settings.hideTime, url: pageUrl(location.href) });
+	const text = shareText({ date: e.date, ms: e.final, hints: e.hints, words: e.found.length, hideTime: ST.settings.hideTime, url: pageUrl(location.href) });
 	if (matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
 		try { await navigator.share({ text }); return; } catch (err) {
 			if (err && err.name === 'AbortError') return;	// closed by the player

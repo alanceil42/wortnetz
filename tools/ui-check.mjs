@@ -331,8 +331,8 @@ if (part('play')) {
 	check(chips === words.length + 1, 'end: the words found as chips, the Extrawort too', String(chips));
 	check((await txt(page, '#eTitle')) === 'Gelöst in' && /^\d+:\d\d$/.test(await txt(page, '#eTime')), 'end: "Gelöst in" and the time');
 	check(await page.evaluate(() => document.getElementById('eDet').hidden) && await vis(page, '#bNext') && await vis(page, '#end [data-open="archive"]'), 'end: Details shut; Archiv and Nächstes');
-	check(await shares(page, 'ok') === `wortnetz ${shortDay(TODAY)}: ${await txt(page, '#eTime')}, 1 Tipp\n${BASE}`, 'end: Teilen: the share sheet gets the day, the time, the hints and the address');
-	check(await shares(page, 'fail') === `wortnetz ${shortDay(TODAY)}: ${await txt(page, '#eTime')}, 1 Tipp\n${BASE}` && (await txt(page, '#toast')) === 'Kopiert.', 'end: Teilen: the sheet fails, the text goes onto the clipboard, "Kopiert."');
+	check(await shares(page, 'ok') === `wortnetz ${shortDay(TODAY)}: ${await txt(page, '#eTime')}, 1 Tipp\n${'\u{1F7E9}'.repeat(words.length)} \u{1F4A1}\n${BASE}`, 'end: Teilen: the share sheet gets the day, the time, the hints and the address');
+	check(await shares(page, 'fail') === `wortnetz ${shortDay(TODAY)}: ${await txt(page, '#eTime')}, 1 Tipp\n${'\u{1F7E9}'.repeat(words.length)} \u{1F4A1}\n${BASE}` && (await txt(page, '#toast')) === 'Kopiert.', 'end: Teilen: the sheet fails, the text goes onto the clipboard, "Kopiert."');
 	check(await shares(page, 'abort') === '' && !(await vis(page, '#toast')), 'end: Teilen: the sheet closed by the player: nothing else');
 	await page.click('#bDetails');
 	const rows = await page.$$eval('#eWords tr', r => r.length - 1);
@@ -386,7 +386,7 @@ if (part('play')) {
 	await page.waitForTimeout(1100);
 	check(await vis(page, '#end') && (await txt(page, '#eTime')) === 'Gelöst!' && (await txt(page, '#eTitle')) === '', 'settings: hidden time: "Gelöst!" instead of the time');
 	check((await page.$$eval('#eWords th', t => t.length)) === 2 && !(await vis(page, '#eCmp')), 'settings: hidden time: Details without times');
-	check(await shares(page, 'ok') === `wortnetz ${shortDay('2026-11-26')}: gelöst, ohne Tipp\n${BASE}`, 'settings: hidden time: Teilen says "gelöst", no time');
+	check(await shares(page, 'ok') === `wortnetz ${shortDay('2026-11-26')}: gelöst, ohne Tipp\n${'\u{1F7E9}'.repeat(Object.keys(st.targets).length)}\n${BASE}`, 'settings: hidden time: Teilen says "gelöst", no time');
 	await page.screenshot({ path: `${SHOTS}/end-hidden-390.png`, fullPage: true });
 	await page.click('.hdr [data-open="settings"]');
 	const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="export"]')]);
