@@ -7,10 +7,13 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.4 - 2026-12-04
+
+Teilen after a solve, more bonus words, and no more vibration.
+
 - Teilen on the end screen: a line with the day, your time and the hints used, a row of a green
-  square per word and a bulb per hint, and the address,
-  for a group chat. It names no word. On a phone the share sheet opens; elsewhere the line is
-  copied.
+  square per word and a bulb per hint, and the address, for a group chat. It names no word. On
+  a phone the share sheet opens; elsewhere the line is copied.
 - 165 more bonus words that the word list holds but the dictionary took for names (LIDO, MATHE,
   CASANOVA, HERTZ); never targets.
 - No more vibration: the ticks on Android phones and the "Vibration" switch in Settings are gone.
