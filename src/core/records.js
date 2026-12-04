@@ -35,7 +35,7 @@ export function emptyState() {
 		started: idMap(),	// puzzle id -> first start (ISO): "Gespielt"
 		games: [],	// every game's record, for the debug report
 		current: idMap(),	// puzzle id -> unsolved game snapshot (resumes after a reload)
-		settings: { hideTime: false, fileName: '', vibration: true, details: false },
+		settings: { hideTime: false, fileName: '', details: false },
 		intro: null,	// ISO: when the first run (welcome, example puzzle) was done or skipped
 		inFile: idMap(),	// puzzle id -> true: its solve is in a backup file (exported or imported)
 		lastExport: null,	// ISO
@@ -78,13 +78,13 @@ function newest(pairs, timeOf) {
 const events = v => (Array.isArray(v) ? v.filter(isObj).slice(0, EVENTS_MAX) : []);
 
 /**
- * settings as stored or read from a file: known fields of the right type only. vibration: the
- * haptics, on unless switched off; details: the end screen's Details open.
+ * settings as stored or read from a file: known fields of the right type only. details: the end
+ * screen's Details open. Older files' "vibration" (the switch was taken out) is dropped.
  */
 export function cleanSettings(s) {
-	const out = { hideTime: false, fileName: '', vibration: true, details: false };
+	const out = { hideTime: false, fileName: '', details: false };
 	if (isObj(s)) {
-		for (const k of ['hideTime', 'vibration', 'details']) if (typeof s[k] === 'boolean') out[k] = s[k];
+		for (const k of ['hideTime', 'details']) if (typeof s[k] === 'boolean') out[k] = s[k];
 		const f = str(s.fileName, 100);
 		if (f !== undefined) out.fileName = f;
 	}

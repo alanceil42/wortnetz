@@ -35,7 +35,6 @@ const FILES = [
 	'src/core/share.js',
 	'src/core/timing.js',
 	'src/ui/app.js',
-	'src/ui/haptics.js',
 	'src/ui/intro.js',
 	'src/ui/store.js',
 	'src/ui/update.js',

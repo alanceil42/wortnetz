@@ -21,7 +21,7 @@ const id = k => `b${String(k).padStart(10, '0')}`;
 
 function playedState() {
 	const st = rec.emptyState();
-	st.settings = { hideTime: true, fileName: 'mein-netz-{date}', vibration: false, details: true };
+	st.settings = { hideTime: true, fileName: 'mein-netz-{date}', details: true };
 	const days = ['2026-11-19', '2026-11-20', '2026-11-21'];
 	days.forEach((d, k) => {
 		st.started[id(k)] = `${d}T08:00:00.000Z`;
@@ -103,7 +103,7 @@ test('backup: a file anyone could have edited: wrong kind, junk fields and bad w
 	assert.deepEqual({ ...b.solves[0].foundAt }, { HASE: 5 });
 	assert.equal(b.solves[0].evil, undefined);
 	assert.equal(b.solves[0].ratio, undefined);
-	assert.deepEqual(b.settings, { hideTime: false, fileName: '', vibration: true, details: false });
+	assert.deepEqual(b.settings, { hideTime: false, fileName: '', details: false });
 });
 
 test('state read back from storage survives junk', () => {
@@ -158,9 +158,9 @@ test('the first run shows on fresh storage only', () => {
 	assert.equal(rec.backupJson(st).intro, undefined, 'not part of a backup');
 });
 
-test('settings: vibration on and details shut unless stored otherwise', () => {
-	assert.deepEqual(rec.cleanSettings(undefined), { hideTime: false, fileName: '', vibration: true, details: false });
-	assert.deepEqual(rec.cleanSettings({ vibration: false, details: true, hideTime: 1 }), { hideTime: false, fileName: '', vibration: false, details: true });
+test('settings: details shut unless stored otherwise; an older file\'s vibration is dropped', () => {
+	assert.deepEqual(rec.cleanSettings(undefined), { hideTime: false, fileName: '', details: false });
+	assert.deepEqual(rec.cleanSettings({ vibration: false, details: true, hideTime: 1 }), { hideTime: false, fileName: '', details: true });
 });
 
 // keys a crafted file or storage might bring: own names of Object.prototype, and __proto__

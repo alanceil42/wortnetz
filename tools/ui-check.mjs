@@ -87,8 +87,6 @@ async function open(o = {}) {
 	await page.clock.install({ time: o.time || at(TODAY) });
 	// a seeded state comes with this checkout's release, so no "Neue Version geladen." covers the shots
 	if (o.state) await page.addInitScript(([s, v]) => { if (!localStorage.getItem('wortnetz.state')) { localStorage.setItem('wortnetz.state', s); localStorage.setItem('wortnetz.release', `${v} dev`); } }, [o.state, VERSION]);
-	// a vibration log: what the haptics module sent (navigator.vibrate exists on Chromium)
-	await page.addInitScript(() => { window.__vib = []; if (navigator.vibrate) navigator.vibrate = p => { window.__vib.push(p); return true; }; });
 	// the root font as iOS would set it (before the page's script runs: readyState "interactive")
 	if (o.root) await page.addInitScript(px => { document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = `${px}px`; }, { once: true }); }, o.root);
 	if (o.init) await page.addInitScript(o.init);
@@ -253,7 +251,7 @@ if (part('looks')) for (const [w, h] of [[390, 844], [820, 1180], [1180, 820]]) 
 
 // ---------- play (done means 6, 12): a whole game by finger, 390 px, touch ----------
 let backupFile = null, reportFile = null;
-// (Chromium forgets the emulated touch points after a reload: they're set here for the haptics)
+// (Chromium forgets the emulated touch points after a reload: they're set here)
 const TOUCH = () => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 });
 if (part('play')) {
 	const { ctx, page, errors } = await open({ ctx: { colorScheme: 'light', isMobile: true, hasTouch: true }, state: stateWith(), init: TOUCH });
@@ -275,15 +273,11 @@ if (part('play')) {
 		await drag(page, nn);
 		check((await txt(page, '#msg')).includes('Nicht in der Wortliste'), 'play: a word not in the list says so');
 		check(!(await page.evaluate(() => !!document.querySelector('.claim'))) && !(await page.evaluate(() => document.body.textContent.includes('Ist doch ein Wort'))), 'play: no "Ist doch ein Wort"');
-		check(JSON.stringify((await page.evaluate(() => window.__vib)).at(-1)) === JSON.stringify([12, 58, 12, 58, 12]), 'play: a miss: three quick ticks');
 	} else check(false, 'play: found a nonsense path to try');
 	const [w1, t1] = words[0];
-	const vib0 = (await page.evaluate(() => window.__vib)).length;
 	await drag(page, t1.paths[0]);
 	st = await W(page);
 	check(st.found.includes(w1), `play: sliding ${w1} finds it`);
-	const vib = (await page.evaluate(() => window.__vib)).slice(vib0);
-	check(vib.filter(v => v === 8).length === w1.length && JSON.stringify(vib.at(-1)) === '[14,76,14]', 'play: a tick per letter, two quick ticks for a target', JSON.stringify(vib));
 	check((await txt(page, '#left')).includes(`Noch ${words.length - 1}`), 'play: "Noch n Wörter" counts down');
 	const [w2, t2] = words.find(([w]) => !st.found.includes(w));
 	await tapPath(page, t2.paths[0]);
@@ -294,7 +288,6 @@ if (part('play')) {
 		await drag(page, bp.p);
 		st = await W(page);
 		check(st.bonus.includes(bp.w) && (await txt(page, '#msg')).includes('−10 s'), `play: bonus word ${bp.w}, −10 s`);
-		check(JSON.stringify((await page.evaluate(() => window.__vib)).at(-1)) === '[14,206,14]', 'play: an Extrawort: two slower ticks');
 	} else check(false, 'play: a bonus word to trace');
 	await page.click('#bHint');
 	st = await W(page);
@@ -368,20 +361,17 @@ if (part('play')) {
 	const credit = await page.evaluate(() => { const a = document.querySelector('.sheet a[href^="https://pzlgames.com/"]'); return a && { t: a.closest('p').textContent, rel: a.rel }; });
 	check(credit && credit.t.includes('Zanagrams') && credit.rel.includes('noreferrer'), 'help: names Zanagrams by PZL games, linked without a referrer', credit && credit.t);
 	await page.click('[data-close]');
-	// settings: hide time, vibration, backup
+	// settings: hide time, backup; no vibration
 	await page.click('.hdr [data-open="settings"]');
-	check(await vis(page, '#sVib') && await vis(page, '.sheet [data-act="export"]') && await vis(page, '.sheet [data-act="import"]'), 'settings: Vibration, Backup Exportieren and Importieren');
+	check(!(await page.$('#sVib')) && !(await txt(page, '.sheet')).includes('Vibration') && await vis(page, '.sheet [data-act="export"]') && await vis(page, '.sheet [data-act="import"]'), 'settings: no Vibration; Backup Exportieren and Importieren');
 	check((await txt(page, '#sLast')).startsWith('Noch nicht gesichert.'), 'settings: "Noch nicht gesichert." before the first export');
 	await page.click('#sHide');
-	await page.click('#sVib');
 	await page.fill('#sFile', 'mein-netz-{date}');
 	check((await txt(page, '#sFileOut')) === 'mein-netz-2026-11-27.json', 'settings: the backup file name from the setting');
 	await page.click('[data-close]');
 	check(!(await vis(page, '#ctime')), 'settings: "Zeit ausblenden": a pause button instead of the clock');
-	const vib1 = (await page.evaluate(() => window.__vib)).length;
 	const [, t4] = Object.entries(st.targets)[0];
 	await drag(page, t4.paths[0]);
-	check((await page.evaluate(() => window.__vib)).length === vib1, 'settings: "Vibration" off: no ticks');
 	for (const [, t] of Object.entries(st.targets)) if (!(await W(page)).solved) await drag(page, t.paths[0]);
 	await page.waitForTimeout(1100);
 	check(await vis(page, '#end') && (await txt(page, '#eTime')) === 'Gelöst!' && (await txt(page, '#eTitle')) === '', 'settings: hidden time: "Gelöst!" instead of the time');
@@ -400,8 +390,9 @@ if (part('play')) {
 	const rep = JSON.parse(readFileSync(reportFile, 'utf8'));
 	check(rep.app === 'wortnetz' && rep.kind === 'debug-report' && dr.suggestedFilename() === 'wortnetz-debug-2026-11-27.json', 'report: saved as wortnetz-debug-<date>.json');
 	check(rep.games.length >= 3 && rep.rejected.length === 1 && rep.rejected[0].w === nnWord && !('claims' in rep) && !('strikes' in rep), 'report: the rejected word, no claims or strikes', JSON.stringify(rep.rejected));
-	check(rep.settings.hideTime === true && rep.settings.vibration === false && rep.settings.details === true && rep.build.version === VERSION && rep.env.haptics === 'vibrate' && rep.intro === INTRO, 'report: settings, version, haptics, first run');
-	check(rep.errors.length === 0, 'report: no errors logged', JSON.stringify(rep.errors));
+	check(rep.settings.hideTime === true && !('vibration' in rep.settings) && rep.settings.details === true && rep.build.version === VERSION && !('haptics' in rep.env) && rep.intro === INTRO, 'report: settings, version, first run; no vibration');
+	// the one error logged is the share sheet that "end: Teilen" made fail on purpose
+	check(rep.errors.length === 1 && rep.errors[0].source === 'share', 'report: no errors logged but the failed share sheet', JSON.stringify(rep.errors));
 	await page.click('[data-close]');
 	check(!errors.length, 'play: no errors in the console', errors.join(' | '));
 	await ctx.close();
@@ -427,7 +418,7 @@ if (backupFile) {
 	const st = await page.evaluate(() => window.__wortnetz.state());
 	const solves = Object.values(st.solves).sort((a, b) => (a.at < b.at ? -1 : 1));
 	check(JSON.stringify(solves) === JSON.stringify(fileJson.solves), 'backup: import into an empty browser: the same solves');
-	check(st.settings.hideTime === true && st.settings.fileName === 'mein-netz-{date}' && st.settings.vibration === false, 'backup: … and the same settings');
+	check(st.settings.hideTime === true && st.settings.fileName === 'mein-netz-{date}' && !('vibration' in st.settings), 'backup: … and the same settings');
 	check(await view(page) === 'end', 'backup: the imported solve of today shows its end screen');
 	const tiles = await page.$$eval('#eTiles .v', v => v.map(x => x.textContent));
 	check(tiles[2] === '1', 'backup: … with the same streak', tiles.join(','));

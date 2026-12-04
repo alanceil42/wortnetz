@@ -60,7 +60,7 @@ One object in localStorage, under keys that start with "wortnetz.":
     current    a snapshot of each unsolved game, so a reload resumes it (paused); read back,
                it keeps only what fits its board, and one that can't go on is dropped
     games      the last 120 games' event logs, for the debug report
-    settings   hide the time, vibration, the backup file's name, the end screen's details
+    settings   hide the time, the backup file's name, the end screen's details
 
 The **backup file** holds solves, starts and settings; stats and the factor follow from them.
 Reading one treats it as a file anyone could have edited: only known fields of the right type,

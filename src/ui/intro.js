@@ -18,7 +18,6 @@ const setAttrs = (el, a) => { for (const [k, v] of Object.entries(a)) el.setAttr
  * @param {boolean} o.ipad where the Share button is
  * @param {(day: string, skip: boolean) => void} o.header the header's small text and the skip button
  * @param {() => void} o.done to today's puzzle
- * @param {(what: string) => void} o.haptic
  * @param {() => {r: number, fs: number}} o.sizes the tiles' radius and letter size (Dynamic Type)
  */
 export function startIntro(o) {
@@ -124,12 +123,12 @@ export function startIntro(o) {
 			if (tapping) {
 				const t = g.tap(vis, path, i);
 				if (t.act === 'send') { tracing = true; finish(); return; }
-				if (t.act === 'back' || t.act === 'add') { path = t.path; if (t.act === 'add') o.haptic('letter'); paint(); return; }
+				if (t.act === 'back' || t.act === 'add') { path = t.path; paint(); return; }
 				tapping = false;
 			}
 			svg.setPointerCapture(e.pointerId);
 			tracing = true; path = [i]; lastPt = [x, y]; line = '';
-			o.haptic('letter'); paint();
+			paint();
 		});
 		svg.addEventListener('pointermove', e => {
 			if (!tracing) return;
@@ -137,7 +136,6 @@ export function startIntro(o) {
 			const n = Math.max(1, Math.ceil(Math.hypot(x - x0, y - y0) / 8)), before = path.length, was = path.join();
 			for (let k = 1; k <= n; k++) path = g.extend(vis, path, tileAt(x0 + (x - x0) * k / n, y0 + (y - y0) * k / n)).path;
 			lastPt = [x, y];
-			if (path.length > before) o.haptic('letter');
 			if (path.join() !== was) paint();
 		});
 		svg.addEventListener('pointerup', finish);
@@ -152,7 +150,6 @@ export function startIntro(o) {
 		const r = g.submit(G, p, performance.now());
 		line = feedback(r.res, r.w);
 		last = { w: r.w, cls: r.res === 'target' ? 'good' : r.res === 'bonus' ? 'bonus' : 'bad' };
-		o.haptic(r.res === 'target' ? 'found' : r.res === 'bonus' ? 'bonus' : 'wrong');
 		if (r.res === 'target') vis = g.visible(G);
 		paint();
 		if (r.solved) setTimeout(() => { if (root.contains(svg)) doneScreen(); }, 1200);
