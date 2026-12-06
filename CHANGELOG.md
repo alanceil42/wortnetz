@@ -7,6 +7,10 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.5 - 2026-12-06
+
+Fairer expected times, and no more very hard days.
+
 - The expected time ("erwartet") now goes by how busy a word's letters are: the more lines meet
   at them, the longer it takes to see the word. Rare or long words no longer count extra. Your
   factor is worked out anew from your past solves, so nothing is lost.
