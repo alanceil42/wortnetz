@@ -22,6 +22,7 @@
 #   Hunspell stores AUGE as Aug + e exactly like GESETZE as Gesetz + e
 # - no zu-infinitive as a target (ANZULEGEN); easy days skip a compound that already failed
 # 0.2.2: short imperatives (LIEG) are bonus words; allow.txt holds sailing words
+# 0.5: no board over HARD_CAP by the page's expected time (draft3): busy boards were the slow days
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -59,6 +60,9 @@ NOUN_FLOOR = 2.0     # the Zipf a simple noun target needs (other targets: 3.0)
 PICK_MID = float(os.environ.get('PICK_MID', 2.5))   # fill picks: rare words fade out around here
 PICK_SD = float(os.environ.get('PICK_SD', 0))       # ... over this width; 0: every pool word alike (the default)
 EASY_PROBE = 250     # an easy board's pairing of headline and group is dropped if these tries keep none
+HARD_CAP = 291       # s: no board whose expected time (draft3, the page's formula) is over 1.5 x the median
+                     # of the 2026-11-30 batch (194 s); the days past it were one player's slowest
+CAP_FROM = '2026-12-07'   # the first day the cap holds for (check.py); days before stay as played
 
 DATA = None
 LEX = {}             # WORD -> (zipf_de, zipf_en, kind, stem, flags)
@@ -492,6 +496,27 @@ def score(targets, bonus):
 		+ 2 * min(len(bonus), 6) + 3 * len(fams) - 4 * max(0, big - len(targets) // 3))
 
 
+def page_fam(w):
+	"""the page's family prefix (src/core/game.js fam): up to 5 letters, never the whole word"""
+	return w[:min(5, len(w) - 1)]
+
+
+def draft3(edges, targets):
+	"""the board's expected time in s as the page's formula has it (src/core/timing.js expected,
+	factor 1): a word opening a family costs e^(0.75 + 0.68 x mean lines at its first path's cells)
+	- 1 s, a word of a found family at most 3 letters longer 1.5 s + 0.3 s per letter; cheapest first.
+	targets: {word: [paths]}"""
+	deg = [0] * (N * N)
+	for a, b in edges: deg[a] += 1; deg[b] += 1
+	cost = {w: math.exp(0.75 + 0.68 * sum(deg[i] for i in ps[0]) / len(ps[0])) - 1 for w, ps in targets.items()}
+	total = 0.0; seen = []
+	for w in sorted(cost, key=lambda w: (cost[w], w)):
+		fol = any((w.startswith(page_fam(u)) or u.startswith(page_fam(w))) and len(w) - len(u) <= 3 for u in seen)
+		total += 1.5 + 0.3 * len(w) if fol else cost[w]
+		seen.append(w)
+	return total
+
+
 def board_id(letters, edges):
 	s = ''.join(letters) + ';' + ','.join(f'{a}-{b}' for a, b in sorted(edges))
 	return 'b' + hashlib.sha1(s.encode('utf-8')).hexdigest()[:10]
@@ -583,6 +608,7 @@ def board(seed, group, avoid=frozenset(), pairs=frozenset(), headline=None, plac
 		if headline:
 			parts = split_compound(headline)
 			if headline not in targets or not parts or parts[0] not in targets or parts[2] not in targets: continue
+		if draft3(edges, targets) > HARD_CAP: continue   # too hard a day
 		kept += 1
 		s = score(targets, bonus)
 		if not best or s > best[0]: best = (s, letters, edges, targets, bonus, th)

@@ -36,12 +36,14 @@ test('draft 3 on a made-up board: followers as draft 2, cheapest first', () => {
 	assert.deepEqual(degrees(p), [1, 3, 2, 1, 1]);
 	// ABCDE's path is the least busy (mean 1.6), so it comes first; ABCD then follows it
 	const want = fresh3((1 + 3 + 2 + 1 + 1) / 5) + 1.5 + 0.3 * 4 + fresh3((1 + 3 + 2 + 1) / 4);
-	near(draft3(p), want);
+	near(draft3(p), want, 1e-3);	// the page's times are whole ms
 });
 
-test('draft 2 is the page\'s formula, on every day of the batches', () => {
+test('draft 3 is the page\'s formula, on every day of the batches; draft 2 as it was', () => {
 	assert.ok(DAYS.length > 300);
-	for (const d of DAYS) assert.equal(draft2(d.p), expected(d.p).total / 1000);
+	for (const d of DAYS) assert.equal(draft3(d.p), expected(d.p).total / 1000);
+	// draft 2 (the page's up to 0.4) on the fixture, as the page gave it then: 180.9 s
+	near(draft2(DAY), 180.9, 1e-6);
 	const dates = DAYS.map(d => d.date);
 	assert.deepEqual(dates, [...new Set(dates)].sort(), 'one puzzle per day, in order');
 });

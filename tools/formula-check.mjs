@@ -1,7 +1,8 @@
 // formula-check.mjs — two formulas for the expected time scored against your own solve times
-// from a backup file (or a debug report): the one the page uses (draft 2) and a sketch that prices
-// a word opening a family by how busy its path is (draft 3). Also says where the hard days of the
-// year fall, those past 1.5 x the year's median by draft 3, which a cap would make again.
+// from a backup file (or a debug report): the one the page used up to 0.4 (draft 2, by length and
+// frequency) and the one it uses since, which prices a word opening a family by how busy its path
+// is (draft 3). Also says where the hard days of the year fall, those past 1.5 x the year's
+// median by draft 3 (the generator's cap keeps new boards below it).
 //
 //	node tools/formula-check.mjs FILE... [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--f2 1.94] [--f3 1.35]
 //
@@ -12,40 +13,29 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expected, follow, follows } from '../src/core/timing.js';
+import { expected, follow, follows, degrees, fresh as fresh3 } from '../src/core/timing.js';
 
+export { degrees, fresh3 };
 export const F2 = 1.94, F3 = 1.35, CAP = 1.5;
 
-/** number of lines at each of the 16 cells */
-export function degrees(p) {
-	const d = new Array(p.letters.length).fill(0);
-	for (const [a, b] of p.edges) { d[a]++; d[b]++; }
-	return d;
-}
+/** a word opening a family, draft 2 (the page's formula up to 0.4): 3 s + 0.8 s per letter + 5 s per Zipf point below 5 */
+export const fresh2 = (w, z) => 3 + 0.8 * w.length + 5 * Math.max(0, 5 - z);
 
-/** a word opening a family, draft 3: e^(0.75 + 0.68 x mean lines at its cells) - 1 s (its first path) */
-export const fresh3 = lines => Math.exp(0.75 + 0.68 * lines) - 1;
-
-/** draft 3's plain total in s: fresh words by their path, followers as draft 2, cheapest first */
-export function draft3(p) {
-	const d = degrees(p);
-	const cost = {};
-	for (const [w, t] of Object.entries(p.targets)) {
-		const path = t.paths[0];
-		cost[w] = fresh3(path.reduce((a, i) => a + d[i], 0) / path.length);
-	}
-	const ws = Object.keys(cost).sort((a, b) => cost[a] - cost[b] || (a < b ? -1 : 1));
+/** draft 2's plain total in s, as the page computed it up to 0.4 */
+export function draft2(p) {
+	const cost = w => fresh2(w, p.targets[w].z);
+	const ws = Object.keys(p.targets).sort((a, b) => cost(a) - cost(b) || (a < b ? -1 : 1));
 	let total = 0;
 	const seen = [];
 	for (const w of ws) {
-		total += seen.some(u => follows(w, u)) ? follow(w) : cost[w];
+		total += seen.some(u => follows(w, u)) ? follow(w) : cost(w);
 		seen.push(w);
 	}
 	return total;
 }
 
-/** draft 2's plain total in s, as the page computes it */
-export const draft2 = p => expected(p).total / 1000;
+/** draft 3's plain total in s, as the page computes it */
+export const draft3 = p => expected(p).total / 1000;
 
 /** every day of the batches: {id, date, p, batch}, a later batch replacing an earlier one's days */
 export function loadDays(root) {

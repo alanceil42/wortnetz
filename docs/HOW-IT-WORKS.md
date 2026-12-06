@@ -37,11 +37,13 @@ game replays exactly (tests/game.test.js replays one).
 
 ## Expected time (src/core/timing.js)
 
-A formula gives each target a cost: opening a family costs 3 s + 0.8 s per letter + 5 s per
-Zipf point below 5; a word whose family is already found costs 1.5 s + 0.3 s per letter, unless
-it goes more than 3 letters past the found word (a compound: opening a family again). The
-expected time is the sum, times your factor: the geometric mean of time / formula over your last
-ten first solves. So it learns your pace without a server.
+A formula gives each target a cost: opening a family costs e^(0.75 + 0.68 x the mean number of
+lines at its path's cells) - 1 s (7 s at 2 lines, 31 s at 4: a busy path hides a word, its
+frequency and length told nothing); a word whose family is already found costs 1.5 s + 0.3 s per
+letter, unless it goes more than 3 letters past the found word (a compound: opening a family
+again). The expected time is the sum, times your factor: the geometric mean of time / formula
+over your last ten first solves, taken anew from each solve's time and board, so a new formula
+starts from the same solves. So it learns your pace without a server.
 
 ## Days (src/core/days.js)
 
@@ -101,6 +103,7 @@ and the private never-list keep words out entirely; bonusonly.txt keeps a word a
 A board starts from a theme group and a seed word, then places more words where they reuse
 letters, until all 16 cells are full. Then every word the lines allow is traced; targets and
 bonus words are what the lexicon says. The best of a fixed number of tries wins (about 14
-targets, several families, a long headline, a few bonus words). A seed always gives the same
+targets, several families, a long headline, a few bonus words); a board whose expected time is
+over 1.5 x the year's median is never kept. A seed always gives the same
 board. No headline and no pair of theme words comes twice across all batches. check.py proves
 a batch against the lists as they are today; words.py lists every word of a batch for reading.

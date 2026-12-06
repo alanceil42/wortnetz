@@ -4,10 +4,11 @@
 //
 // A solve is the first solve of a puzzle: a replay ("Von vorn") never replaces it and
 // counts for neither the stats nor the factor of the expected times. Its two ratios (time / formula, and active
-// time / formula) are kept with it, so the factor follows from the solves
-// and a backup needs nothing else to bring it back.
+// time / formula) are kept with it, with the formula they were taken against. The factor is
+// taken anew from each solve's time and puzzle, so a new formula doesn't mix with the ratios of
+// an old one; a backup needs nothing else to bring it back.
 
-import { factorOf } from './timing.js';
+import { factorOf, ratios, FORMULA } from './timing.js';
 
 export const STATE_VERSION = 1;
 export const GAMES_MAX = 120;	// games kept for the debug report, the newest last
@@ -105,6 +106,7 @@ export function cleanSolve(x) {
 	{ const v = num(x.active, 0, TIME_MAX); if (v !== undefined) out.active = v; }
 	for (const k of ['hints', 'tries']) { const v = num(x[k], 0, 864e5); if (v !== undefined) out[k] = v; }
 	for (const k of ['ratio', 'ratioActive']) { const v = num(x[k], 0, 1000); if (v !== undefined) out[k] = v; }
+	{ const v = num(x.formula, 1, 1000); if (v !== undefined && Number.isInteger(v)) out.formula = v; }
 	out.found = Array.isArray(x.found) ? x.found.filter(w => typeof w === 'string' && WORD.test(w)).slice(0, 40) : [];
 	out.bonus = Array.isArray(x.bonus) ? x.bonus.filter(w => typeof w === 'string' && WORD.test(w)).slice(0, 80) : [];
 	out.foundAt = Object.create(null);	// keyed by found words only, which WORD keeps to capitals
@@ -152,13 +154,30 @@ export function needsIntro(st) {
 /** solves, oldest first */
 export const solvesInOrder = st => Object.values(st.solves).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
-/** the factor of the expected times now: from the first solves' ratios, the newest 10 */
-export const factorNow = st => factorOf(solvesInOrder(st).map(s => s.ratio));
+/**
+ * A solve's two ratios by today's formula: from its puzzle when the page has it, else the kept
+ * ones if they were taken against today's formula; none otherwise.
+ * @param {(id: string) => object | undefined} [puzzleOf] puzzle id -> puzzle
+ */
+export function ratiosNow(s, puzzleOf) {
+	const p = puzzleOf && puzzleOf(s.puzzle);
+	if (p) return ratios(p, s.ms, s.active ?? s.ms);
+	return s.formula === FORMULA ? { ratio: s.ratio, ratioActive: s.ratioActive } : {};
+}
+
+/**
+ * The factor of the expected times: from the first solves' ratios, the newest 10; with before
+ * (a time), from the solves kept before it only (the factor a stored solve was compared with).
+ */
+export function factorNow(st, puzzleOf, before, key = 'ratio') {
+	const b = before ? Date.parse(before) : Infinity;
+	return factorOf(solvesInOrder(st).filter(s => Date.parse(s.at) < b).map(s => ratiosNow(s, puzzleOf)[key]));
+}
 
 /**
  * A finished first solve recorded (a replay is not: returns false).
  * @param {object} st
- * @param {object} solve {puzzle, date, at, ms, active, hints, tries, found, foundAt, bonus, ratio, ratioActive, factorBefore, onTime}
+ * @param {object} solve {puzzle, date, at, ms, active, hints, tries, found, foundAt, bonus, ratio, ratioActive, formula, factorBefore, onTime}
  */
 export function addSolve(st, solve) {
 	if (st.solves[solve.puzzle]) return false;

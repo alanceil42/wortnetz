@@ -5,7 +5,7 @@
 // offline with updates, the notice before the boards run out.
 
 import * as g from '../core/game.js';
-import { expected, factorOf, ratios, fmt } from '../core/timing.js';
+import { expected, ratios, fmt, FORMULA } from '../core/timing.js';
 import { berlinDate, dayMap, reached, streak, shortDay, runOut, longDate } from '../core/days.js';
 import * as rec from '../core/records.js';
 import { backupFileName } from '../core/filename.js';
@@ -32,6 +32,7 @@ const SOURCE = 'https://github.com/alanceil42/wortnetz';
 // ---------- state ----------
 let ST = loadState();
 let DAYS = new Map();	// date -> puzzle
+let BYID = new Map();	// puzzle id -> puzzle
 let TODAY = berlinDate();
 let G = null;	// the game on the board
 let day = null;	// its puzzle
@@ -73,7 +74,10 @@ async function loadPuzzles() {
 		return r.ok ? r.json() : null;
 	}));
 	DAYS = dayMap(batches.filter(Boolean));
+	BYID = new Map([...DAYS.values()].map(p => [p.id, p]));
 }
+/** the puzzle of an id among the days, for the factor */
+const puzzleOf = id => BYID.get(id);
 const puzzleNo = date => [...DAYS.keys()].indexOf(date) + 1;
 /** config.json, then the site's own local/config.json (the Impressum link): later wins */
 async function loadConfig() {
@@ -385,14 +389,14 @@ $('bRotate').addEventListener('click', () => {
 // ---------- solved: the end screen (0.2: variant A with Details) ----------
 function solved() {
 	const done = G;
-	const pre = rec.factorNow(ST);
+	const pre = rec.factorNow(ST, puzzleOf);
 	if (!done.replay && !ST.solves[done.puzzle]) {
 		const at = new Date();
 		const { ratio, ratioActive } = ratios(done.p, done.final, done.active);
 		const kept = rec.addSolve(ST, {
 			puzzle: done.puzzle, date: done.date, at: at.toISOString(), ms: done.final, active: done.active,
 			hints: g.HINTS - done.hints, tries: done.tries, found: done.found, foundAt: done.foundAt, bonus: done.bonus,
-			ratio, ratioActive, factorBefore: pre, onTime: done.date === berlinDate(at),
+			ratio, ratioActive, formula: FORMULA, factorBefore: pre, onTime: done.date === berlinDate(at),
 		});
 		// a first solve the records turn away: the day opens again after a reload, so the debug report says why
 		if (!kept) errorLog.add('solve', `first solve of ${done.puzzle} not kept (ms ${done.final}, active ${done.active})`);
@@ -404,7 +408,8 @@ function solved() {
 }
 const solveView = G => ({ p: G.p, date: G.date, found: G.found, foundAt: G.foundAt, bonus: G.bonus, hints: g.HINTS - G.hints, tries: G.tries, final: G.final, replay: G.replay });
 function showStored(p, s) {
-	showEnd({ p, date: p.date, found: s.found, foundAt: s.foundAt, bonus: s.bonus || [], hints: s.hints || 0, tries: s.tries || 0, final: s.ms, stored: true, at: s.at, factorBefore: s.factorBefore || { f: 1, n: 0 } });
+	// the factor from the solves before this one, by today's formula (the kept factorBefore may be an older formula's)
+	showEnd({ p, date: p.date, found: s.found, foundAt: s.foundAt, bonus: s.bonus || [], hints: s.hints || 0, tries: s.tries || 0, final: s.ms, stored: true, at: s.at, factorBefore: rec.factorNow(ST, puzzleOf, s.at) });
 }
 
 let endView = 'table';
@@ -695,7 +700,7 @@ async function debugReport() {
 			intro: ST.intro,
 			batch: { days: DAYS.size, first: [...DAYS.keys()][0] || null, last: [...DAYS.keys()].at(-1) || null, runOut: runOut(DAYS, TODAY).state },
 			stats: { ...rec.stats(ST), onTime: [...rec.stats(ST).onTime] },
-			factor: { now: rec.factorNow(ST), fromActive: factorOf(solves.map(s => s.ratioActive)), ratios: solves.map(s => ({ puzzle: s.puzzle, ratio: s.ratio, ratioActive: s.ratioActive })) },
+			factor: { formula: FORMULA, now: rec.factorNow(ST, puzzleOf), fromActive: rec.factorNow(ST, puzzleOf, null, 'ratioActive'), ratios: solves.map(s => ({ puzzle: s.puzzle, ...rec.ratiosNow(s, puzzleOf), kept: { ratio: s.ratio, ratioActive: s.ratioActive, formula: s.formula ?? 2 } })) },
 			solves,
 			// every word the list didn't know: what 0.1's claim button sent
 			rejected: pick('word').filter(e => e.res === 'invalid').map(({ game, puzzle, w, t }) => ({ game, puzzle, w, t })),

@@ -294,5 +294,16 @@ class Preview(unittest.TestCase):
 			s.server_close()
 
 
+class Cap(unittest.TestCase):
+	def test_draft3_as_the_page(self):
+		"""the page's expected time (src/core/timing.js) on the test fixture: 370.693 s at factor 1"""
+		import json
+		with open(os.path.join(HERE, '..', 'tests', 'fixtures', 'day-2026-11-26.json'), encoding='utf-8') as f:
+			d = json.load(f)
+		t = gen.draft3({tuple(e) for e in d['edges']}, {w: x['paths'] for w, x in d['targets'].items()})
+		self.assertAlmostEqual(t, 370.693, places=2)
+		self.assertGreater(t, gen.HARD_CAP, 'that day (2026-11-26) was one past the cap')
+
+
 if __name__ == '__main__':
 	unittest.main(verbosity=1)
