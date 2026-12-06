@@ -7,6 +7,12 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- The expected time ("erwartet") now goes by how busy a word's letters are: the more lines meet
+  at them, the longer it takes to see the word. Rare or long words no longer count extra. Your
+  factor is worked out anew from your past solves, so nothing is lost.
+- No more very hard days: 23 boards of the coming year that the new formula puts far above the
+  rest are new boards. The days already played stay as they were.
+
 ## 0.4 - 2026-12-04
 
 Teilen after a solve, more bonus words, and no more vibration.

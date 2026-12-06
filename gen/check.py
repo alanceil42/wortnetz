@@ -5,6 +5,7 @@
 #   no word of disallow.txt anywhere, no bonusonly.txt word as a target, consecutive days
 # - all batches together: no headline twice, no pair of theme words twice, and index.json
 #   lists every batch file, without overlapping days
+# - from gen.CAP_FROM on, no board's expected time (the page's formula) over gen.HARD_CAP
 # - days before gen/rules-from.txt's date (and 0.1's batch) were made under older rules and stay
 #   as played: their dates, headlines and theme pairs are checked, their words only reported
 # - --bonus (about 5 minutes): every bonus list from the rules date on is what today's lists give
@@ -52,6 +53,9 @@ for fn in files:
 		if g4 and day != str(start + datetime.timedelta(days=k)):
 			fail(f'{day}: day {k} of the batch should be {start + datetime.timedelta(days=k)}')
 		ruled = g4 and day >= FROM
+		if day >= gen.CAP_FROM:
+			t = gen.draft3({tuple(e) for e in d['edges']}, {w: x['paths'] for w, x in d['targets'].items()})
+			if t > gen.HARD_CAP: fail(f'{day}: expected {t:.0f} s, over the cap of {gen.HARD_CAP} s (gen.py --redo)')
 		h = d['headline']
 		if h in heads: fail(f'{day}: headline {h} again (first {heads[h]})')
 		heads[h] = day

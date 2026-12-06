@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as rec from '../src/core/records.js';
 import * as g from '../src/core/game.js';
-import { ratios } from '../src/core/timing.js';
+import { ratios, FORMULA } from '../src/core/timing.js';
 import { backupFileName } from '../src/core/filename.js';
 
 const DAY = JSON.parse(readFileSync(new URL('./fixtures/day-2026-11-26.json', import.meta.url), 'utf8'));
 
 function solveOf(p, { at, ms = 60000, active = 70000, date = '2026-11-18', onTime = true, factorBefore = { f: 1, n: 0 } }) {
 	const r = ratios(p, ms, active);
-	return { puzzle: p.id, date, at, ms, active, hints: 1, tries: 2, found: Object.keys(p.targets), foundAt: Object.fromEntries(Object.keys(p.targets).map((w, k) => [w, 1000 * (k + 1)])), bonus: ['BEST'], ratio: r.ratio, ratioActive: r.ratioActive, factorBefore, onTime };
+	return { puzzle: p.id, date, at, ms, active, hints: 1, tries: 2, found: Object.keys(p.targets), foundAt: Object.fromEntries(Object.keys(p.targets).map((w, k) => [w, 1000 * (k + 1)])), bonus: ['BEST'], ratio: r.ratio, ratioActive: r.ratioActive, formula: FORMULA, factorBefore, onTime };
 }
 const P = (id, date) => ({ ...DAY, id, date });
 /** a board id as the generator makes them: "b" and 10 hex digits */
@@ -37,6 +37,26 @@ test('a first solve counts; a replay never replaces it', () => {
 	assert.equal(rec.addSolve(st, solveOf(DAY, { at: '2026-11-27T10:00:00.000Z', ms: 25000, date: '2026-11-26' })), false);
 	assert.equal(st.solves['bc2f252513c'].ms, 87147);
 	assert.equal(rec.factorNow(st).n, 1);
+});
+
+test('the factor is taken by today\'s formula: an older formula\'s ratios are taken anew or left out', () => {
+	const st = rec.emptyState();
+	const a = P(id(1), '2026-11-19'), b = P(id(2), '2026-11-20');
+	const old = { ...solveOf(a, { at: '2026-11-19T08:00:00.000Z', ms: 60000 }), ratio: 99, ratioActive: 99 };
+	delete old.formula;	// kept before the formula carried its number
+	rec.addSolve(st, old);
+	rec.addSolve(st, solveOf(b, { at: '2026-11-20T08:00:00.000Z', ms: 90000 }));
+	assert.equal(st.solves[id(1)].formula, undefined);
+	assert.equal(st.solves[id(2)].formula, FORMULA, 'kept through cleaning');
+	const byId = new Map([[a.id, a], [b.id, b]]);
+	const want = Math.sqrt(ratios(a, 60000, 0).ratio * ratios(b, 90000, 0).ratio);
+	const f = rec.factorNow(st, k => byId.get(k));
+	assert.equal(f.n, 2);
+	assert.ok(Math.abs(f.f - want) < 1e-12, 'the old ratio 99 is not used: taken anew from its puzzle');
+	assert.equal(rec.factorNow(st).n, 1, 'without the puzzles, only the ratio of today\'s formula');
+	assert.equal(rec.factorNow(st, k => byId.get(k), '2026-11-20T08:00:00.000Z').n, 1, 'before a solve: the solves kept before it');
+	assert.ok(Math.abs(rec.factorNow(st, k => byId.get(k), null, 'ratioActive').f - Math.sqrt(ratios(a, 0, 70000).ratioActive * ratios(b, 0, 70000).ratioActive)) < 1e-12);
+	assert.equal(rec.cleanSolve({ ...old, formula: 2.5 }).formula, undefined, 'a formula is a whole number');
 });
 
 test('stats: played, solved, the on-time dates for the streak', () => {
