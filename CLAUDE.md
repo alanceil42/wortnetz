@@ -1,28 +1,23 @@
 # Working on wortnetz (for Claude sessions)
 
-Read the private decision log first (the maintainer's setup says where). docs/HOW-IT-WORKS.md has
-the core (the game, expected times, what is kept, offline, the generator), written for someone who
-codes.
+Read the private decision log first (the maintainer's setup says where); it wins over this file.
+docs/HOW-IT-WORKS.md has the core (the game, expected times, what is kept, offline, the
+generator), written for someone who codes.
 
-- One task, one branch `claude/<topic>` from an up-to-date main, one pull request. Never push
-  to main. `git fetch origin main` and rebase before starting and before pushing. The
-  maintainer merges. Force-push (`--force-with-lease`) only the open pull request's own branch,
-  when the maintainer asks to amend it.
-- Commits: as Claude (repo-local `git config user.name Claude` and `user.email
-  noreply@anthropic.com`, or `git -c` with both where .git/config is read-only); end each
-  message with `Co-Authored-By: Claude <model> <noreply@anthropic.com>`. No `Claude-Session:`
-  line and no session links in commits; pull request texts may carry the session link.
+- Changes: one task, one branch `claude/<topic>` from an up-to-date main, one pull request;
+  never push to main, force-push (`--force-with-lease`) only that branch. Merging: as the
+  maintainer's setup says; without it, the pull request stays open for the maintainer.
+  User-visible changes get a line under "## Unreleased" in CHANGELOG.md, in the same pull
+  request. No `Claude-Session:` line and no session links in commits.
 - Before pushing: `npm test`, `bash tools/vendor.sh --check`, and `node tools/ui-check.mjs` for
   anything the page shows. The maintainer's own tests run outside this repository; say in the
   pull request when a change touches the game core, the backup file or the service worker.
-- Decisions go into the private decision log, not into this repository. Code comments give the
-  reason where it matters, without decision numbers or names. docs/HOW-IT-WORKS.md changes only
-  when the core changes, and stays at about 100 lines.
-- User-visible changes get a line under "## Unreleased" in CHANGELOG.md, in the same pull
-  request. Releases: Claude prepares the release pull request (package.json, VERSION in
-  src/build.js, CHANGELOG.md; tests/version.test.js keeps them in step); the maintainer merges
-  it and publishes the release on GitHub, which creates the tag `v<version>` and publishes the
-  site to GitHub Pages. `tools/release-notes.sh <version>` prints the notes.
+- Releases: the version stands in package.json, VERSION in src/build.js and CHANGELOG.md
+  (tests/version.test.js keeps them in step); `tools/release-notes.sh <version>` prints the
+  notes.
+- No decision records in this repository. Code comments give the reason where it matters,
+  without decision numbers or names. docs/HOW-IT-WORKS.md changes only when the core changes,
+  and stays at about 100 lines.
 - The game stays German: every text a player sees, one word for one thing everywhere. The docs
   are English. No alert(), confirm() or prompt(); an Undo in the toast instead of asking first.
 - Puzzles: new batches are made on the maintainer's computer with the word data, which is not
