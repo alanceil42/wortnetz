@@ -37,12 +37,17 @@ export async function takeWaiting() {
 
 /**
  * Register the worker and watch for a new release.
- * @param {{ready: () => void, busy: () => boolean, log: (msg: string) => void}} o ready: a new
- *   release waits; busy: a game runs (no reload then)
+ * @param {{ready: () => void, busy: () => boolean, log: (msg: string) => void,
+ *   workerError: (msg: string) => void}} o ready: a new release waits; busy: a game runs (no
+ *   reload then); workerError: what went wrong in the worker, which has no error log of its own
  */
 export function startUpdates(o) {
 	if (!sw) return;
 	busy = o.busy;
+	sw.addEventListener('message', e => {
+		const d = e.data;
+		if (d && d.type === 'wortnetz-worker-error' && typeof d.message === 'string') o.workerError(d.message);
+	});
 	// before the first touch the page is still starting: a release found waiting then takes over
 	// at once (Chromium may report it only after takeWaiting looked)
 	let starting = true;

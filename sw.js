@@ -67,13 +67,35 @@ async function install() {
 	}));
 }
 
-self.addEventListener('install', e => { e.waitUntil(install()); });
+/**
+ * What went wrong here, to every open page of the game: the worker has no error log, the page
+ * keeps it in its own (the debug report). A failed install would otherwise go unseen: the old
+ * release simply stays.
+ */
+const told = new WeakSet();	// errors already reported, rethrown to fail the install
+async function report(what, err) {
+	if (err && typeof err === 'object') told.add(err);
+	const message = `${RELEASE}: ${what}${err ? `: ${err && err.message || err}` : ''}`;
+	try {
+		for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+			c.postMessage({ type: 'wortnetz-worker-error', message });
+		}
+	} catch { /* nobody to tell */ }
+}
+self.addEventListener('error', e => { report(`uncaught ${e.message || 'error'}`); });
+self.addEventListener('unhandledrejection', e => {
+	if (!(e.reason && typeof e.reason === 'object' && told.has(e.reason))) report('rejection', e.reason);
+});
+
+self.addEventListener('install', e => {
+	e.waitUntil(install().catch(async err => { await report('install failed', err); throw err; }));
+});
 
 self.addEventListener('activate', e => {
 	e.waitUntil((async () => {
 		for (const k of await caches.keys()) if (k.startsWith(PREFIX) && k !== CACHE) await caches.delete(k);
 		await self.clients.claim();
-	})());
+	})().catch(async err => { await report('activate failed', err); throw err; }));
 });
 
 // the page says when the waiting release may take over
@@ -97,7 +119,14 @@ async function answer(req, url, e) {
 	if (OPTIONAL.includes(key)) return optional(cache, key, e);
 	const hit = await cache.match(key);
 	if (hit) return hit;
-	return fetch(req);
+	try {
+		return await fetch(req);
+	} catch (err) {
+		// not in this release's cache and no network: the page will miss it
+		const telling = report(`${key} not cached, fetch failed`, err);
+		try { e.waitUntil(telling); } catch { /* the event is over: it runs on as long as it can */ }
+		throw err;
+	}
 }
 
 /**
