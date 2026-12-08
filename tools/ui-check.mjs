@@ -11,6 +11,7 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as rec from '../src/core/records.js';
@@ -596,7 +597,7 @@ if (part('runout')) {
 }
 
 // ---------- offline and updates (done means 9): releases as git archive makes them ----------
-const BUILDS = '/tmp/wortnetz-builds';
+const BUILDS = join(tmpdir(), 'wortnetz-builds');
 function build(commit) {
 	const dir = join(BUILDS, commit);
 	for (const f of ['index.html', 'app.css', 'icon.svg', 'manifest.json', 'config.json', 'sw.js', 'icons', 'src', 'vendor', 'puzzles']) cpSync(join(REPO, f), join(dir, f), { recursive: true });

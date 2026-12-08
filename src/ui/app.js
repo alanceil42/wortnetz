@@ -23,7 +23,11 @@ const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => performance.now();
-const errorLog = startErrorLog(errorStore);
+// each entry ends with the version and the worker's state: the log outlives an update
+const errorLog = startErrorLog(errorStore, { state: () => {
+	const sw = upd.swState();
+	return [buildInfo().version, sw.supported && !sw.controlled && 'no worker', sw.waiting && 'update waiting'];
+} });
 /** the game wortnetz is made after, named in "So geht's": a link the player may follow, no request of the page */
 const ORIGINAL = 'https://pzlgames.com/games/zanagrams/';
 /** where the source is: the version links to its release there, as in xxl-scorer's foot */
@@ -797,7 +801,7 @@ if (navigator.standalone === true || matchMedia('(display-mode: standalone)').ma
 // ---------- start ----------
 async function main() {
 	if (await upd.takeWaiting()) return;	// a release that waited takes over now
-	upd.startUpdates({ ready: () => { updateReady = true; offerUpdate(); }, busy: () => !!gameRuns(), log: m => errorLog.add('update', m) });
+	upd.startUpdates({ ready: () => { updateReady = true; offerUpdate(); }, busy: () => !!gameRuns(), log: m => errorLog.add('update', m), workerError: m => errorLog.add('worker', m) });
 	showClock();
 	const config = loadConfig();
 	try {

@@ -7,6 +7,15 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.5.1 - 2026-12-08
+
+A more telling debug report.
+
+- The error log in the debug report says more about each error: what failed to load, where in
+  the code it happened, whether the page was in the background or offline, which version ran,
+  and what the page's security policy blocked. Errors of the offline part (the service worker),
+  a failed update among them, are now kept there too.
+
 ## 0.5 - 2026-12-06
 
 Fairer expected times, and no more very hard days.
