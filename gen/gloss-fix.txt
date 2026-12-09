@@ -1,0 +1,3 @@
+# gloss-fix.txt: word explanations to replace or remove (gen/gloss.py reads it).
+# WORT<TAB>text  the meanings replaced by the text (under the first entry's Grundform)
+# WORT<TAB>-     no explanation (null)
