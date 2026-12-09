@@ -83,7 +83,9 @@ file and every batch with its explanations into it, all or none; the page is the
 that cache. A new release waits. Once no game is running, the page offers it once ("Neue Version
 da." with "Neu laden"); left alone, it takes over at the next start. Then the old caches go, and
 the page says "Neue Version geladen." "Neue Version laden" in Einstellungen looks at once and
-takes a new release over even during a game, which goes on after the reload. The site's own
+takes a new release over even during a game, which goes on after the reload. The page looks
+at every start and when it comes back to the screen, and fetches sw.js itself first: Safari
+compares the copy in its HTTP cache and would see nothing new. The site's own
 settings (local/config.json) can change without a release: the worker answers them from its
 cache and fetches them anew behind it, so a change shows from the next start. A checkout that
 wasn't archived is "dev": network first.
