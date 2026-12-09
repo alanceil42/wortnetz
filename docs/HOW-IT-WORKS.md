@@ -82,9 +82,13 @@ every release is a new worker with its own cache, wortnetz-<commit>. Installing 
 file and every batch with its explanations into it, all or none; the page is then served from
 that cache. A new release waits. Once no game is running, the page offers it once ("Neue Version
 da." with "Neu laden"); left alone, it takes over at the next start. Then the old caches go, and
-the page says "Neue Version geladen." The site's own settings (local/config.json) can change
-without a release: the worker answers them from its cache and fetches them anew behind it, so a
-change shows from the next start. A checkout that wasn't archived is "dev": network first.
+the page says "Neue Version geladen." "Neue Version laden" in Einstellungen looks at once and
+takes a new release over even during a game, which goes on after the reload. The page looks
+at every start and when it comes back to the screen, and fetches sw.js itself first: Safari
+compares the copy in its HTTP cache and would see nothing new. The site's own
+settings (local/config.json) can change without a release: the worker answers them from its
+cache and fetches them anew behind it, so a change shows from the next start. A checkout that
+wasn't archived is "dev": network first.
 
 The page loads nothing from anywhere else (Content-Security-Policy in index.html, checked by
 tests/static.test.js). Links out (the original game, the source, an explanation's Wiktionary

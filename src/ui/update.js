@@ -4,14 +4,45 @@
 // - at the next start a waiting release takes over before anything is shown.
 // Either way the page reloads once, all from the new release: never a mix of two.
 
-const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
-let reg = null, reloading = false, lastCheck = 0, busy = () => false;
+import { buildInfo } from '../build.js';
 
-/** the new release controls the page: reload into it, but not in the middle of a game */
-function reloadWhenTaken() {
+const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+let reg = null, reloading = false, lastCheck = 0, busy = () => false, log = () => {};
+
+/** what the update code saw since the page started, for the debug report: the last 40 steps */
+const trace = [];
+function note(what) {
+	trace.push(`${new Date().toISOString().slice(11, 19)} ${what}`);
+	if (trace.length > 40) trace.shift();
+}
+const workers = () => {
+	const st = w => (w ? w.state : '-');
+	return reg ? `installing ${st(reg.installing)}, waiting ${st(reg.waiting)}, active ${st(reg.active)}` : 'not registered';
+};
+
+/**
+ * The release the server has now: the commit in its sw.js; null without an answer or in a checkout.
+ * Fetched anew into the browser's HTTP cache ('reload'), which matters as much as the answer: Safari
+ * compares the sw.js there when it looks for a new release, despite no-cache and updateViaCache
+ * 'none', and found nothing new while the server had a new release, until its cache was emptied.
+ * So every look for a new release fetches it first.
+ */
+async function serverRelease() {
+	try {
+		const r = await fetch('sw.js', { cache: 'reload' });
+		const m = r.ok && (await r.text()).match(/const COMMIT = '([0-9a-f]{4,40})'/);
+		return m ? m[1] : null;
+	} catch {
+		return null;
+	}
+}
+
+/** the new release controls the page: reload into it, but not in the middle of a game unless
+ * the player asked for it (force: "Neue Version laden") */
+function reloadWhenTaken(force = false) {
 	sw.addEventListener('controllerchange', function go() {
 		if (reloading) return;
-		if (busy()) { setTimeout(go, 1000); return; }
+		if (busy() && !force) { setTimeout(go, 1000); return; }
 		reloading = true;
 		location.reload();
 	});
@@ -44,6 +75,8 @@ export async function takeWaiting() {
 export function startUpdates(o) {
 	if (!sw) return;
 	busy = o.busy;
+	log = o.log;
+	sw.addEventListener('controllerchange', () => note('a new release took over'));
 	sw.addEventListener('message', e => {
 		const d = e.data;
 		if (d && d.type === 'wortnetz-worker-error' && typeof d.message === 'string') o.workerError(d.message);
@@ -54,8 +87,15 @@ export function startUpdates(o) {
 	addEventListener('pointerdown', () => { starting = false; }, { capture: true, once: true });
 	sw.register('sw.js', { updateViaCache: 'none' }).then(r => {
 		reg = r;
+		note(`registered: ${workers()}`);
 		const watch = w => {
 			if (!w) return;
+			note(`new release: ${w.state}`);
+			w.addEventListener('statechange', () => {
+				note(`new release: ${w.state}`);
+				// an install that failed, seen from here too (the worker's own message may not arrive)
+				if (w.state === 'redundant') log(`a new release was dropped before it took over (${workers()})`);
+			});
 			// still starting: take over now rather than flash the toast and reload under it
 			const done = () => {
 				if (w.state !== 'installed' || !sw.controller) return;
@@ -75,6 +115,8 @@ export function startUpdates(o) {
 		look();
 		watch(r.installing);
 		r.addEventListener('updatefound', () => watch(r.installing));
+		// at every start: the browser's own look may read a stale sw.js (serverRelease)
+		check();
 	}).catch(err => o.log(`service worker: ${err && err.message}`));
 	// a Home Screen app comes back without a navigation: look for a new release then
 	document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
@@ -84,18 +126,75 @@ export function startUpdates(o) {
 export function check() {
 	if (!reg || Date.now() - lastCheck < 60000) return;
 	lastCheck = Date.now();
-	reg.update().catch(() => { /* offline: next time */ });
+	serverRelease()
+		.then(server => { note(`check: server ${server}`); return reg.update(); })
+		.then(() => note(`check: ${workers()}`), err => note(`check failed: ${err && err.message}`));
 }
 
-/** "Neu laden": the waiting release takes over, the page reloads */
-export function takeNow() {
+/** "Neu laden": the waiting release takes over, the page reloads; force: also during a game */
+export function takeNow(force = false) {
 	if (!reg || !reg.waiting) { location.reload(); return; }
-	reloadWhenTaken();
+	reloadWhenTaken(force);
 	skip(reg.waiting);
 	// if the browser holds the new release back, reload anyway: the old one, whole (it then takes
 	// over at the next start)
 	setTimeout(() => { if (!reloading) { reloading = true; location.reload(); } }, 6000);
 }
+/**
+ * "Neue Version laden" in Einstellungen: ask the server now (not at most once a minute), wait while
+ * a new release installs, then take it over and reload, during a game too: the player asked, and
+ * save() keeps the game first. Without a worker (a checkout that wasn't archived, an old browser)
+ * a plain reload.
+ * @param {(s: 'look'|'load') => void} step what it does now, for the line under the button
+ * @param {() => void} save called right before the reload
+ * @returns {Promise<'none'|'offline'|'failed'|'slow'|'reload'>} none: this is the newest release;
+ *   offline: the server didn't answer; failed: the new release didn't install; slow: it still
+ *   installs after LOAD_WAIT (it waits, and takes over at the next start or by another tap)
+ */
+export async function loadNew(step, save) {
+	if (!sw || !reg) { save(); location.reload(); return 'reload'; }
+	step('look');
+	lastCheck = Date.now();
+	const page = buildInfo().commit, server = await serverRelease();
+	note(`Neue Version laden: page ${page}, server ${server}, ${workers()}`);
+	try { await reg.update(); } catch (err) { note(`update() failed: ${err && err.message}`); return 'offline'; }
+	note(`update() done: ${workers()}`);
+	let w = reg.installing || reg.waiting;
+	if (!w) {
+		// the browser says nothing is new: "the newest" only when the server says so too; a new
+		// release the browser reports a moment late is waited for
+		if (!page || !server || server === page) return 'none';
+		w = await soon(() => reg.installing || reg.waiting, NEW_WAIT);
+		note(`after ${NEW_WAIT / 1000} s: ${workers()}`);
+		if (!w) { log(`Neue Version laden: the server has ${server}, the browser installs nothing (${workers()})`); return 'failed'; }
+	}
+	if (w.state !== 'installed') {
+		step('load');
+		const got = await new Promise(res => {
+			const t = setTimeout(() => res('slow'), LOAD_WAIT);
+			const on = () => {
+				if (w.state === 'installed' || w.state === 'activated') { clearTimeout(t); res('ok'); }
+				else if (w.state === 'redundant') { clearTimeout(t); res('failed'); }
+			};
+			w.addEventListener('statechange', on);
+			on();
+		});
+		if (got !== 'ok') { log(`Neue Version laden: ${got} (${workers()})`); return got; }
+	}
+	save();
+	takeNow(true);
+	return 'reload';
+}
+export const LOAD_WAIT = 30000;
+export const NEW_WAIT = 5000;
+
+/** get() once it gives something, looked at every 200 ms; null after ms */
+const soon = (get, ms) => new Promise(res => {
+	const until = Date.now() + ms;
+	const look = () => { const v = get(); if (v || Date.now() >= until) res(v || null); else setTimeout(look, 200); };
+	look();
+});
+
 /** ask a waiting worker to take over; again while it doesn't (Chromium sometimes holds a release
 	back that a page asks for right at its start; ui-check saw it about one reload in three) */
 function skip(w, tries = 0) {
@@ -103,7 +202,15 @@ function skip(w, tries = 0) {
 	setTimeout(() => { if (w.state === 'installed' && tries < 10) skip(w, tries + 1); }, 500);
 }
 
-/** for the debug report */
+/** for the debug report: the release of the page and the server's, the workers, the releases
+ * kept, and what the update code saw */
+export async function swReport() {
+	let releases = null;
+	try { releases = (await caches.keys()).filter(k => k.startsWith('wortnetz-')); } catch { /* no caches */ }
+	return { page: buildInfo().commit, server: await serverRelease(), workers: workers(), releases, trace: [...trace] };
+}
+
+/** for the debug report and the error log */
 export const swState = () => ({
 	supported: !!sw,
 	controlled: !!(sw && sw.controller),

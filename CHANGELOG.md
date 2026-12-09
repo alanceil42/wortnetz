@@ -13,6 +13,14 @@ that are not released yet collect under "Unreleased".
   Wiktionary entry of each.
 - Search engines may list the page now, and its title and description say what it is: a daily
   German word puzzle. A shared link shows the name, a line about the game and its icon.
+- Einstellungen, Version: the version and its build, and "Neue Version laden", which looks for a
+  newer version and loads it at once, in the middle of a puzzle too (the puzzle goes on after it).
+  It says "Das ist die neueste Version" only when the server has no newer one either. The debug
+  report shows what the last updates did.
+- Safari finds a new version again: it looked at an old copy of the page's service worker and saw
+  nothing new until its cache was emptied. The page now also looks at every start.
+- The page's foot names the build after the version (Version 0.5.1 · 3ca4930), so two builds of
+  one version can be told apart.
 
 ## 0.5.1 - 2026-12-08
 
