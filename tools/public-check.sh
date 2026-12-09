@@ -19,6 +19,8 @@
 # puzzles/gloss-*.json are dictionary text, made by gen/gloss.py from the dump and
 # gen/gloss-fix.txt: ordinary words there (a first name, a family word) are no slip, so the
 # terms and record numbers skip them; gen/gloss-fix.txt itself is checked like any file.
+# vendor/ is third-party code, checked against vendor/SHA256SUMS by tools/vendor.sh: skipped.
+# Not mail addresses: example.org/.com/.net and .invalid ones, and stack frames (load@days.js).
 #
 # Prints every hit; exit 1 on any, 2 on a usage error.
 
@@ -37,11 +39,12 @@ pats=(
 	'claude\.ai/(code|chat|share)' 'Claude-[S]ession: *https?:'
 )
 recs='(^|[^A-Za-z0-9_])[ABCDEFGHIKMNPRSTUWXY][0-9]{2}($|[^A-Za-z0-9_])'
-mailok='(@users\.noreply\.github\.com|^noreply@anthropic\.com|^noreply@github\.com)$'
+mailok='(@users\.noreply\.github\.com|^noreply@anthropic\.com|^noreply@github\.com|@example\.(org|com|net)|\.invalid|@[A-Za-z0-9_.-]+\.m?js)$'
 idok='(<[^>]*@users\.noreply\.github\.com>|^Claude <noreply@anthropic\.com>|^GitHub <noreply@github\.com>)$'
-# blanked out before a record number is looked for: SVG path data (d="M3 A12 ...") and the hour
-# of a timestamp (2026-11-19T08:00). Only these parts; the rest of the line is still checked.
-blank='s/(^|[^[:alnum:]_])d="[^"]*"/\1d=""/g; s/(^|[^[:alnum:]_])points="[^"]*"/\1points=""/g; s/([0-9}])T[0-9]{2}:/\1 /g'
+# blanked out before a record number is looked for: SVG path data (d="M3 A12 ...", and
+# path('M10 32 ...') in JavaScript) and the hour of a timestamp (2026-11-19T08:00). Only these
+# parts; the rest of the line is still checked.
+blank='s/(^|[^[:alnum:]_])d="[^"]*"/\1d=""/g; s/(^|[^[:alnum:]_])points="[^"]*"/\1points=""/g; s/(^|[^[:alnum:]_])path\('"'"'[^'"'"']*'"'"'/\1path('"'"''"'"'/g; s/([0-9}])T[0-9]{2}:/\1 /g'
 
 terms=()
 tf="${PUBLIC_TERMS:-$here/../$name-private/public-terms.txt}"
@@ -97,7 +100,7 @@ else
 	cd "$here"
 	while IFS= read -r f; do
 		[[ -f "$f" ]] && file "$f" "$f"
-	done < <(git ls-files -co --exclude-standard)
+	done < <(git ls-files -co --exclude-standard | grep -v '^vendor/')
 	what="the working tree"
 	if git rev-parse -q --verify origin/main >/dev/null; then
 		for c in $(git rev-list origin/main..HEAD); do
@@ -110,7 +113,7 @@ else
 				grep -Iq . < <(git show "$c:$f") || continue	# binary or empty (no pipe: pipefail)
 				case "$f" in puzzles/gloss-*.json) scan "$c:$f" dict ;; *) scan "$c:$f" ;; esac \
 					< <(git show "$c:$f")
-			done < <(git diff-tree --no-commit-id --name-only -r --root "$c")
+			done < <(git diff-tree --no-commit-id --name-only -r --root "$c" | grep -v '^vendor/' || true)
 		done
 		what="$what and $(git rev-list --count origin/main..HEAD) commit(s) not on origin/main"
 	else

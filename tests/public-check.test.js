@@ -25,13 +25,14 @@ const count = r => (r.stdout.match(/^[^ ]+:\d+:/gm) || []).length;
 test('clean text, path data and timestamps pass', () => {
 	const r = run(['Ein Wort am Tag.', '<path d="M3 12 A12 9 0 0 1 21 12"/>', '<polyline points="1 2 T12 3"/>',
 		'"at":"2026-11-19T08:00:00.000Z"', 'Version 10.2 and 2.10.4.1', 'noreply@anthropic.com',
-		'1+someone@users.noreply.github.com']);
+		'1+someone@users.noreply.github.com', "icon(path('M3 12 A12 9 0 0 1 21 12'))", 'erika@example.org',
+		'someone@mail.invalid', 'load@days.js:12:3']);
 	assert.equal(r.status, 0, r.stdout);
 });
 
 test('generic slips are found, without a terms file too', () => {
 	const lines = [j('http://192.', '168.1.20/'), j('ssh 10', '.1.2.3'), j('a host box', '.local here'), j('/Us', 'ers/erika/x'),
-		j('see https://claude', '.ai/code/abc'), j('mail erika', '@', 'example.org'), j('fd12', ':3456:: is local')];
+		j('see https://claude', '.ai/code/abc'), j('mail erika', '@', 'web.de'), j('fd12', ':3456:: is local')];
 	for (const env of [{ PUBLIC_TERMS: join(dir, 'terms.txt') }, { PUBLIC_TERMS: join(dir, 'none.txt') }]) {
 		const r = run(lines, 'text.txt', env);
 		assert.equal(r.status, 1);

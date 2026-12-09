@@ -28,15 +28,9 @@ jobs:
       # maintainer's own terms aren't here and are checked before each push
       - name: Nothing private in the files
         run: bash tools/public-check.sh
-      # The node tests with a coverage report of src/. It fails when coverage falls below these
-      # thresholds, set 1-2 points under the numbers measured when they were set: coverage
-      # shifts a little between Node versions. Raise them when tests are added. src/ui/ runs
-      # only in a page, so no test loads it and it is not in the report.
+      # The node tests with the coverage gate of src/ (its thresholds are in tools/test.sh).
       - name: Tests, with coverage
-        run: >-
-          node --test --experimental-test-coverage --test-coverage-include='src/**'
-          --test-coverage-lines=98 --test-coverage-branches=88 --test-coverage-functions=96
-          tests/*.test.js
+        run: bash tools/test.sh
       - name: The generator's Python compiles
         run: python3 -m py_compile gen/*.py
 
