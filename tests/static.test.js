@@ -89,10 +89,11 @@ test('the original game is credited, and only linked: no fetch of it, no referre
 	assert.equal((app.match(/ORIGINAL/g) || []).length, 2, 'used for the link only');
 });
 
-test('findable: no noindex; title, description and the link preview say what the page is', () => {
+test('findable: no noindex; the tab says the name, description and link preview what the page is', () => {
 	const html = read('index.html');
 	assert.doesNotMatch(html, /name="robots"/);
-	assert.match(html, /<title>wortnetz: [^<]*Worträtsel[^<]*<\/title>/);
+	assert.match(html, /<title>wortnetz<\/title>/);
+	assert.match(html, /property="og:title" content="wortnetz: [^"]*Worträtsel[^"]*"/);
 	const desc = html.match(/<meta name="description" content="([^"]+)">/)[1];
 	assert.ok(desc.length >= 80 && desc.length <= 170, `description ${desc.length} characters`);
 	for (const p of ['og:title', 'og:description', 'og:image', 'og:url']) assert.match(html, new RegExp(`property="${p}" content="[^"]+"`), p);
