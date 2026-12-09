@@ -7,6 +7,10 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.6 - 2026-12-09
+
+Word explanations, and a button for a new version.
+
 - A tap on a found word explains it, from the German Wiktionary: during play in a sheet that
   stops the clock while it is open, after the solve in a card under the words (Extrawörter in
   Details too). The explanations come with the puzzles and work offline; the page names the
@@ -18,9 +22,9 @@ that are not released yet collect under "Unreleased".
   newer version and loads it at once, in the middle of a puzzle too (the puzzle goes on after it).
   It says "Das ist die neueste Version" only when the server has no newer one either. The debug
   report shows what the last updates did.
-- Safari finds a new version again: it looked at an old copy of the page's service worker and saw
+- Safari finds a new version at once: it looked at an old copy of the page's service worker and saw
   nothing new until its cache was emptied. The page now also looks at every start.
-- The page's foot names the build after the version (Version 0.5.1 · 3ca4930), so two builds of
+- The page's foot names the build after the version ("Version 0.6 · a1b2c3d"), so two builds of
   one version can be told apart.
 
 ## 0.5.1 - 2026-12-08
