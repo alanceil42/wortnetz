@@ -39,6 +39,17 @@ what the generator reads from them.
 
 Shipped with the page:
 
+Wiktionary, word explanations
+    Wiktionary contributors, https://de.wiktionary.org/
+    Licensed under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). The
+    explanations in puzzles/gloss-*.json are the meanings ("Bedeutungen") of the German
+    Wiktionary, dump of 2026-11-01, as extracted by wiktextract (Tatu Ylonen,
+    https://github.com/tatuylonen/wiktextract) and published by kaikki.org. gen/gloss.py
+    shortened them (at most 3 base forms, 4 meanings each, 200 characters a meaning) and left
+    out names and vulgar meanings, and derogatory meanings where a word has others. The files
+    puzzles/gloss-*.json are licensed under CC BY-SA 4.0 as well. The page names each
+    explanation's Wiktionary entry.
+
 Lucide icons (the sprite in index.html)
     https://lucide.dev, lucide-static 1.75.0
     ISC License. Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part

@@ -79,15 +79,16 @@ the recent games, the device's facts and the error log. Nothing is ever sent.
 
 The service worker's scope is the site's folder. `git archive` writes the commit into sw.js, so
 every release is a new worker with its own cache, wortnetz-<commit>. Installing fetches every
-file and every batch into it, all or none; the page is then served from that cache. A new
-release waits. Once no game is running, the page offers it once ("Neue Version da." with "Neu
-laden"); left alone, it takes over at the next start. Then the old caches go, and the page says
-"Neue Version geladen." The site's own settings (local/config.json) can change without a
-release: the worker answers them from its cache and fetches them anew behind it, so a change
-shows from the next start. A checkout that wasn't archived is "dev": network first.
+file and every batch with its explanations into it, all or none; the page is then served from
+that cache. A new release waits. Once no game is running, the page offers it once ("Neue Version
+da." with "Neu laden"); left alone, it takes over at the next start. Then the old caches go, and
+the page says "Neue Version geladen." The site's own settings (local/config.json) can change
+without a release: the worker answers them from its cache and fetches them anew behind it, so a
+change shows from the next start. A checkout that wasn't archived is "dev": network first.
 
 The page loads nothing from anywhere else (Content-Security-Policy in index.html, checked by
-tests/static.test.js). The one link out, to the original game in "So geht's", is a plain link.
+tests/static.test.js). Links out (the original game, the source, an explanation's Wiktionary
+entry and licence) are plain links.
 
 ## The generator (gen/)
 
@@ -107,3 +108,8 @@ targets, several families, a long headline, a few bonus words); a board whose ex
 over 1.5 x the year's median is never kept. A seed always gives the same
 board. No headline and no pair of theme words comes twice across all batches. check.py proves
 a batch against the lists as they are today; words.py lists every word of a batch for reading.
+
+gloss.py writes each batch's explanations (puzzles/gloss-<start>.json, named in index.json) from
+the German Wiktionary's dump as wiktextract reads it: a word's own entry, else the base forms it
+is listed under; no names, no vulgar meanings, derogatory ones only when nothing else is left.
+gen.py reruns it for a new or changed batch, and check.py fails when the two drift apart.
