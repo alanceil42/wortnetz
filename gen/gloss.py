@@ -15,8 +15,9 @@
 # - a word's own German entries first (senses that are no "form-of" line); the base forms its
 #   form-of senses point to (HÄUSER -> Haus) only when it has no own entry with a meaning
 # - left out: names (pos "name"), meanings tagged vulgar or impolite (vulgär, derb; or marked so in
-#   their raw labels), meanings without text; meanings tagged derogatory (abwertend) only when the
-#   word has no other, then labelled "abwertend" (MIES, NERD, GETUE have only such meanings)
+#   their raw labels), meanings without text; derogatory meanings (tagged abwertend, or a text
+#   that starts so) only when the word has no other, then labelled "abwertend" unless the text
+#   says it (MIES, NERD, GETUE have only such meanings)
 # - at most MAX_ENTRIES entries, MAX_SENSES meanings each, MAX_CHARS characters a meaning (cut
 #   at a word, "…"); a meaning keeps its Wiktionary number ("[2a] ...") and the common usage
 #   labels in front ("umgangssprachlich: ..."), the other tags are dropped
@@ -38,6 +39,7 @@ DROP_TAGS = {'vulgar', 'impolite'}               # vulgär, derb: always out
 LAST_TAGS = {'derogatory', 'pejorative'}          # abwertend: only when a word has nothing else
 DROP_RAW = re.compile(r'vulgär|beleidigend|derb|Schimpfwort|obszön|Vulgärsprache', re.I)
 LAST_RAW = re.compile(r'abwertend|pejorativ', re.I)
+LAST_TEXT = re.compile(r'\(?(abwertend|pejorativ)', re.I)   # at a meaning's start
 # the common usage tags (the top ones by count among the dump's German meanings), as Wiktionary
 # writes them; in this order before the meaning. Grammar and subject tags are dropped.
 LABELS = [
@@ -96,14 +98,17 @@ def meaning(s, last=False):
 	raw = s.get('raw_tags') or []
 	if DROP_TAGS & set(tags) or 'no-gloss' in tags: return None
 	if any(DROP_RAW.search(r) for r in raw): return None
-	low = bool(LAST_TAGS & set(tags)) or any(LAST_RAW.search(r) for r in raw)
-	if low and not last: return None
 	gl = [g for g in s.get('glosses') or [] if g and g.strip()]
 	if not gl: return None
 	# a sub-sense (2a) carries its parent's gloss first: its own is the last
 	text = cut(clean(gl[-1]))
 	if not text: return None
-	labels = ['abwertend'] if low else []
+	# derogatory by its tags, or by its text alone ("abwertend für ...", "abwertende Bezeichnung
+	# ..."): the dump has no tag for those; such a text needs no label in front
+	said = bool(LAST_TEXT.match(text))
+	low = said or bool(LAST_TAGS & set(tags)) or any(LAST_RAW.search(r) for r in raw)
+	if low and not last: return None
+	labels = ['abwertend'] if low and not said else []
 	for t, de in LABELS:
 		if t in tags and de not in labels: labels.append(de)
 	if labels: text = ', '.join(labels) + ': ' + text

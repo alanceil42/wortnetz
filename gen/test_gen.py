@@ -227,6 +227,11 @@ class Gloss(unittest.TestCase):
 		self.assertIsNone(m(self.sense('x', raw=['beleidigend'])))
 		self.assertIsNone(m(self.sense('x', tags=['derogatory'])))
 		self.assertEqual(m(self.sense('x', tags=['derogatory']), last=True), '[1] abwertend: x')
+		# derogatory by the text alone: out too, and no second label when it is the last
+		self.assertIsNone(m(self.sense('abwertend für ein Getränk', '2', ['casual'])))
+		self.assertEqual(m(self.sense('abwertende Bezeichnung für x', '2', ['casual']), last=True),
+			'[2] salopp: abwertende Bezeichnung für x')
+		self.assertEqual(m(self.sense('Szene, ein abwertender Vorgang', '3')), '[3] Szene, ein abwertender Vorgang')
 		long = m(self.sense('wort ' * 60, ''))
 		self.assertTrue(len(long) <= self.gloss.MAX_CHARS and long.endswith('wort…'), long)
 
