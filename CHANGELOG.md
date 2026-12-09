@@ -15,6 +15,8 @@ that are not released yet collect under "Unreleased".
   German word puzzle. A shared link shows the name, a line about the game and its icon.
 - Einstellungen, Version: the version and its build, and "Neue Version laden", which looks for a
   newer version and loads it at once, in the middle of a puzzle too (the puzzle goes on after it).
+- The page's foot names the build after the version (Version 0.5.1 · 3ca4930), so two builds of
+  one version can be told apart.
 
 ## 0.5.1 - 2026-12-08
 

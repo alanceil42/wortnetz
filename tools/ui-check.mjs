@@ -797,7 +797,7 @@ if (part('offline')) {
 	await Promise.all([page.waitForEvent('load'), page.click('#toast [data-act="toast"]')]);
 	await ready(page);
 	check((await txt(page, '#toast')).includes('Neue Version geladen.'), '"Neu laden": then the toast "Neue Version geladen."', await txt(page, '#toast'));
-	check((await txt(page, '#foot')).startsWith(`wortnetz · Version ${VERSION} · Quellcode (GPLv3)`) && !(await txt(page, '#foot')).includes('bbbbbbb'), 'the foot of the page: version, source, licence (as xxl-scorer), no commit', await txt(page, '#foot'));
+	check((await txt(page, '#foot')).startsWith(`wortnetz · Version ${VERSION} · bbbbbbb · Quellcode (GPLv3)`), 'the foot of the page: version, commit, source, licence (as xxl-scorer)', await txt(page, '#foot'));
 	check(await page.getAttribute('#foot a', 'href') === `https://github.com/alanceil42/wortnetz/releases/tag/v${VERSION}`, 'the foot: the version links to its release', await page.getAttribute('#foot a', 'href'));
 	check(await css(page) === 'bbbbbbb' && (await versionLine(page)).includes('bbbbbbb'), '"Neu laden": the new release, page and files');
 	check(JSON.stringify(await cacheNames(page)) === '["wortnetz-bbbbbbb"]', '"Neu laden": the old release\'s cache is gone', JSON.stringify(await cacheNames(page)));

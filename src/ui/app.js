@@ -113,14 +113,15 @@ async function loadConfig() {
 	}
 }
 
-/** "wortnetz · Version 0.2 · Quellcode (GPLv3) · Impressum" at the page's foot (as xxl-scorer's);
- * full: in "So geht's", with the commit and date, which tell two builds of one version apart */
+/** "wortnetz · Version 0.2 · 3ca4930 · Quellcode (GPLv3) · Impressum" at the page's foot (as
+ * xxl-scorer's): the commit tells two builds of one version apart (a branch tried before its
+ * release); full: in "So geht's", with the date too */
 function verLine(id, full = false) {
 	const b = buildInfo();
 	const link = imprintLink(CONFIG);
 	const out = (href, text, attrs = '') => `<a${attrs} href="${esc(href)}" target="_blank" rel="noopener nofollow">${esc(text)}</a>`;
 	return `wortnetz · ${out(`${SOURCE}/releases/tag/v${b.version}`, `Version ${b.version}`)}`
-		+ (full && b.commit ? ` · ${esc(b.commit)}` : '') + (full && b.date ? ` · ${esc(b.date)}` : '')
+		+ (b.commit ? ` · ${esc(b.commit)}` : '') + (full && b.date ? ` · ${esc(b.date)}` : '')
 		+ ` · ${out(SOURCE, 'Quellcode')} (GPLv3)`
 		+ (link ? ` · ${out(link.href, link.label, id ? ` id="${id}"` : '')}` : '');
 }
