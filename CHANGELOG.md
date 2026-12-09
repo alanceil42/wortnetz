@@ -7,6 +7,9 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- Search engines may list the page now, and its title and description say what it is: a daily
+  German word puzzle. A shared link shows the name, a line about the game and its icon.
+
 ## 0.5.1 - 2026-12-08
 
 A more telling debug report.

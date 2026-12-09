@@ -37,9 +37,11 @@ test('no request leaves the site: no http(s) URL in the page code', () => {
 	for (const f of [...walk('src'), 'index.html']) {
 		// the exceptions are links, navigations the player chooses, never fetched by the page: the
 		// original game, credited in "So geht's", the source with its releases, in the foot, and a
-		// word explanation's source line (its Wiktionary entry, the licence)
+		// word explanation's source line (its Wiktionary entry, the licence); and the public copy's
+		// address in the head (canonical, link preview), read by search engines and chat apps only
 		const links = ['https://pzlgames.com/games/zanagrams/', 'https://github.com/alanceil42/wortnetz',
-			'https://de.wiktionary.org/wiki/', 'https://creativecommons.org/licenses/by-sa/4.0/'];
+			'https://de.wiktionary.org/wiki/', 'https://creativecommons.org/licenses/by-sa/4.0/',
+			'https://alanceil42.github.io/wortnetz/', 'https://alanceil42.github.io/wortnetz/icons/icon-512.png'];
 		const urls = (read(f).match(/https?:\/\/[^\s'"`)]+/g) || []).filter(u => !u.startsWith('http://www.w3.org/') && !links.includes(u));
 		assert.deepEqual(urls, [], f);
 	}
@@ -85,4 +87,16 @@ test('the original game is credited, and only linked: no fetch of it, no referre
 	assert.match(app, /const ORIGINAL = 'https:\/\/pzlgames\.com\/games\/zanagrams\/';/);
 	assert.match(app, /<a href="\$\{ORIGINAL\}" target="_blank" rel="noopener noreferrer nofollow">Zanagrams<\/a>, einem englischen Worträtsel von PZL games/);
 	assert.equal((app.match(/ORIGINAL/g) || []).length, 2, 'used for the link only');
+});
+
+test('findable: no noindex; title, description and the link preview say what the page is', () => {
+	const html = read('index.html');
+	assert.doesNotMatch(html, /name="robots"/);
+	assert.match(html, /<title>wortnetz: [^<]*Worträtsel[^<]*<\/title>/);
+	const desc = html.match(/<meta name="description" content="([^"]+)">/)[1];
+	assert.ok(desc.length >= 80 && desc.length <= 170, `description ${desc.length} characters`);
+	for (const p of ['og:title', 'og:description', 'og:image', 'og:url']) assert.match(html, new RegExp(`property="${p}" content="[^"]+"`), p);
+	const img = html.match(/property="og:image" content="([^"]+)"/)[1];
+	assert.match(img, /^https:\/\/alanceil42\.github\.io\/wortnetz\//);
+	assert.ok(statSync(join(root, img.replace(/^.*\/wortnetz\//, ''))).isFile(), 'the preview image is in the site');
 });
