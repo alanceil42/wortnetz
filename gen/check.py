@@ -4,14 +4,15 @@
 #   headline: its two parts are), every board with 2-3 words of one theme group as targets,
 #   no word of disallow.txt anywhere, no bonusonly.txt word as a target, consecutive days
 # - all batches together: no headline twice, no pair of theme words twice, and index.json
-#   lists every batch file, without overlapping days
+#   lists every batch file, without overlapping days, each with its gloss file (gen/gloss.py)
+#   holding every target and bonus word, at most GLOSS_KB gzip
 # - from gen.CAP_FROM on, no board's expected time (the page's formula) over gen.HARD_CAP
 # - days before gen/rules-from.txt's date (and 0.1's batch) were made under older rules and stay
 #   as played: their dates, headlines and theme pairs are checked, their words only reported
 # - --bonus (about 5 minutes): every bonus list from the rules date on is what today's lists give
 #   (after a list change, gen.py --rebonus brings them in step)
 #	python3 gen/check.py [puzzles/batch-*.json ...] [--data ../wortnetz-private/gen] [--bonus]
-import argparse, datetime, glob, itertools, json, os, sys
+import argparse, datetime, glob, gzip, itertools, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gen
@@ -23,6 +24,7 @@ ap.add_argument('--bonus', action='store_true', help="also the bonus lists again
 a = ap.parse_args()
 gen.load(a.data)
 PUZ = os.path.join(HERE, '..', 'puzzles')
+GLOSS_KB = 300       # a gloss file's limit, gzip (it loads after the board, on the phone)
 files = a.files or sorted(glob.glob(os.path.join(PUZ, 'batch-*.json')))
 bad = 0; notes = 0
 FROM = gen.rules_from()   # the first day the word rules hold for
@@ -123,6 +125,19 @@ for i in sorted(idx, key=lambda i: i['start']):
 	s = datetime.date.fromisoformat(i['start'])
 	if end and s <= end: fail(f"index.json: {i['file']} starts {s}, the batch before ends {end}")
 	end = s + datetime.timedelta(days=i['days'] - 1)
+	# the word explanations: every target and bonus word has a key (null: nothing in the dictionary)
+	g = i.get('gloss')
+	gp = g and os.path.join(PUZ, os.path.basename(g))
+	if not g: fail(f"index.json: {i['file']} has no gloss file (gen/gloss.py)")
+	elif not os.path.exists(gp): fail(f"index.json: {i['file']}'s gloss file {g} is missing (gen/gloss.py)")
+	else:
+		raw = open(gp, 'rb').read()
+		gl = json.loads(raw)
+		if gl.get('kind') != 'wortnetz-gloss' or gl.get('batch') != i['file']: fail(f"{g}: not the gloss file of {i['file']}")
+		miss = sorted({w for d in b['days'] for w in list(d['targets']) + list(d['bonus'])} - set(gl.get('words', {})))
+		if miss: fail(f"{g}: {len(miss)} words of {i['file']} missing (gen/gloss.py {i['file']})")
+		kb = len(gzip.compress(raw, 9)) / 1000
+		if kb > GLOSS_KB: fail(f'{g}: {kb:.0f} KB gzip, over {GLOSS_KB} KB')
 if notes: print(f"note: {notes} targets of days as played would not be targets under today's rules")
 print('check:', 'FAILED' if bad else 'OK', bad, 'problems')
 sys.exit(1 if bad else 0)

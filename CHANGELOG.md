@@ -7,6 +7,12 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- A tap on a found word explains it, from the German Wiktionary: during play in a sheet that
+  stops the clock while it is open, after the solve in a card under the words (Extrawörter in
+  Details too). The explanations come with the puzzles and work offline; the page names the
+  Wiktionary entry of each.
+- Search engines may list the page now, and its title and description say what it is: a daily
+  German word puzzle. A shared link shows the name, a line about the game and its icon.
 - Einstellungen, Version: the version and its build, and "Neue Version laden", which looks for a
   newer version and loads it at once, in the middle of a puzzle too (the puzzle goes on after it).
 

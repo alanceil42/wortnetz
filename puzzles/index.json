@@ -4,17 +4,20 @@
 		{
 			"file": "batch-2026-11-19.json",
 			"start": "2026-11-19",
-			"days": 7
+			"days": 7,
+			"gloss": "gloss-2026-11-19.json"
 		},
 		{
 			"file": "batch-2026-11-26.json",
 			"start": "2026-11-26",
-			"days": 4
+			"days": 4,
+			"gloss": "gloss-2026-11-26.json"
 		},
 		{
 			"file": "batch-2026-11-30.json",
 			"start": "2026-11-30",
-			"days": 361
+			"days": 361,
+			"gloss": "gloss-2026-11-30.json"
 		}
 	]
 }

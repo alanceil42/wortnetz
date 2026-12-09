@@ -10,6 +10,7 @@ import { berlinDate, dayMap, reached, streak, shortDay, runOut, longDate } from 
 import * as rec from '../core/records.js';
 import { backupFileName } from '../core/filename.js';
 import { shareText, pageUrl } from '../core/share.js';
+import * as gl from '../core/gloss.js';
 import { homeScreenStep, isIPad } from '../core/platform.js';
 import { loadState, saveState, storageOk, errorStore } from './store.js';
 import { startIntro } from './intro.js';
@@ -49,6 +50,8 @@ let sayT = null;
 let CONFIG = {};
 let intro = null;	// the first run while it shows
 let updateReady = false;
+let GLOSS = gl.store();	// word explanations: their files come after the first board
+let glossFiles = [];
 
 /** a refused save is told once, and again only after a save worked in between */
 let refusalTold = false;
@@ -79,6 +82,23 @@ async function loadPuzzles() {
 	}));
 	DAYS = dayMap(batches.filter(Boolean));
 	BYID = new Map([...DAYS.values()].map(p => [p.id, p]));
+	glossFiles = (idx.batches || []).map(b => b.gloss).filter(f => typeof f === 'string' && f);
+}
+/**
+ * The word explanations, after the first board is drawn: they are big and only a tap needs them.
+ * Taken in the index's order once all are here; a file that fails leaves its words "not loaded",
+ * the game goes on. An open explanation that waited for them is shown again.
+ */
+function loadGlosses() {
+	const st = gl.store(glossFiles.length);
+	GLOSS = st;
+	Promise.all(glossFiles.map(f => fetch(`puzzles/${encodeURIComponent(f)}`, { cache: 'no-cache' })
+		.then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+		.catch(err => { errorLog.add('gloss', `${f}: ${err && err.message}`); return undefined; })))
+		.then(files => {
+			for (const f of files) if (f === undefined) gl.fail(st); else gl.add(st, f);
+			refreshGloss();
+		});
 }
 /** the puzzle of an id among the days, for the factor */
 const puzzleOf = id => BYID.get(id);
@@ -171,7 +191,13 @@ function render() {
 	$('pausecard').querySelector('span').textContent = G.startedAt ? 'Tippen zum Weiterspielen' : 'Tippen zum Starten';
 	showClock();
 }
-function chip(w, cls) { const s = document.createElement('span'); s.className = `chip ${cls}`; s.textContent = w; return s; }
+/** a found word: a tap explains it (in play the sheet, after the solve the card) */
+function chip(w, cls) {
+	const b = document.createElement('button');
+	b.type = 'button'; b.className = `chip ${cls}`; b.dataset.gloss = w; b.textContent = w;
+	return b;
+}
+const chipHtml = (w, cls) => `<button type="button" class="${cls}" data-gloss="${esc(w)}">${esc(w)}</button>`;
 
 function showClock() {
 	const c = $('clock'), hide = ST.settings.hideTime;
@@ -433,7 +459,7 @@ function showEnd(e) {
 	}
 	const s = rec.stats(ST), days = streak(s.onTime, TODAY);
 	$('eTiles').innerHTML = [[e.found.length, plural(e.found.length, 'Wort', 'Wörter')], [e.hints, plural(e.hints, 'Tipp', 'Tipps')], [days, plural(days, 'Tag Serie', 'Tage Serie')]].map(tileHtml).join('');
-	$('eFound').innerHTML = e.found.map(w => `<span class="chip">${esc(w)}</span>`).join('') + e.bonus.map(w => `<span class="chip b">${esc(w)}</span>`).join('');
+	$('eFound').innerHTML = e.found.map(w => chipHtml(w, 'chip')).join('') + e.bonus.map(w => chipHtml(w, 'chip b')).join('');
 	$('bShare').hidden = !!e.replay;	// a replay's time doesn't count: the line is the first solve's
 	const next = nextOpen(e.date);
 	$('bNext').hidden = !next;
@@ -464,7 +490,7 @@ function details() {
 	endWords();
 	const unfound = e.p.bonus.filter(w => !e.bonus.includes(w));
 	$('eBonus').innerHTML = `<h3>Extrawörter</h3>` + ((e.bonus.length || unfound.length)
-		? `<div class="wl">${e.bonus.map(w => `<span class="b">${esc(w)}</span>`).join('')}${unfound.map(w => `<span>${esc(w)}</span>`).join('')}</div><p class="note">Orange: von dir gefunden. Grau: hätte es noch gegeben.</p>`
+		? `<div class="wl">${e.bonus.map(w => chipHtml(w, 'xw b')).join('')}${unfound.map(w => chipHtml(w, 'xw')).join('')}</div><p class="note">Orange: von dir gefunden. Grau: hätte es noch gegeben.</p>`
 		: '<p class="note">Dieses Brett hat keine Extrawörter.</p>');
 	const s = rec.stats(ST);
 	$('eStats').innerHTML = [[s.played, 'Gespielt'], [s.solved, 'Gelöst'], [e.tries, 'Fehlversuche']].map(tileHtml).join('');
@@ -574,12 +600,15 @@ function showIntro(back = null) {
 
 // ---------- sheets: archive, help, settings ----------
 let sheetPaused = false;
-function openSheet(kind) {
+function openSheet(kind, word = '') {
 	sheetPaused = pause('menu');
+	glossSheet = kind === 'gloss' ? word : '';
 	let h = '';
 	const close = '<button class="ib" type="button" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>';
 	const ro = runOut(DAYS, TODAY);
-	if (kind === 'settings') {
+	if (kind === 'gloss') {
+		h = `<div class="top"><h2 id="sheetTitle">${esc(word)}</h2>${close}</div>${glossHtml(word)}`;
+	} else if (kind === 'settings') {
 		const last = ST.lastExport ? new Date(ST.lastExport) : null;
 		const lastTxt = last ? `Zuletzt gesichert: ${last.getDate()}.${last.getMonth() + 1}., ${last.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}.` : 'Noch nicht gesichert.';
 		h = `<div class="top"><h2 id="sheetTitle">Einstellungen</h2>${close}</div>
@@ -629,6 +658,7 @@ function openSheet(kind) {
 }
 function closeSheet() {
 	$('scrim').hidden = true;
+	glossSheet = '';
 	if (sheetPaused && G && G.pausedBy === 'menu') resume();
 	sheetPaused = false;
 }
@@ -768,6 +798,44 @@ function offerUpdate() {
 
 /** the release changed since the last start (a toast, as any other): "Neue Version geladen."
  * Storage from before this key counts as an older release when something was played on it. */
+// ---------- word explanations ----------
+let glossSheet = '';	// the word the sheet explains, '' when it shows something else or is shut
+/** a word's explanation: base forms, numbered meanings, the source; or why there is none */
+function glossHtml(word) {
+	const r = gl.lookup(GLOSS, word);
+	if (r.state !== 'ok') return `<div class="gloss"><p class="note">${esc(gl.TEXT[r.state])}</p></div>`;
+	const link = (href, t) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer nofollow">${esc(t)}</a>`;
+	return `<div class="gloss">${r.entries.map(e => `${e.head ? `<h3>${esc(e.head)}</h3>` : ''}<ul>${e.senses
+		.map(m => `<li>${m.n ? `<span class="n">[${esc(m.n)}]</span> ` : ''}${esc(m.text)}</li>`).join('')}</ul>`).join('')}
+		<p class="src">Aus Wiktionary: ${r.sources.map(l => link(gl.wikiUrl(l), l)).join(', ')} · ${link(gl.LICENSE.href, gl.LICENSE.name)}</p></div>`;
+}
+/** a chip tapped: in play the sheet (it pauses the clock like the menu); after the solve the card
+ * under the chip's list, shut by a second tap on the same chip, moved by another */
+function explain(b) {
+	const w = b.dataset.gloss;
+	if (view === 'play') { openSheet('gloss', w); return; }
+	const old = document.querySelector('.gcard');
+	const sel = document.querySelector('[data-gloss].sel');
+	if (sel) sel.classList.remove('sel');
+	if (old) old.remove();
+	if (sel === b) return;
+	b.classList.add('sel');
+	const c = document.createElement('div');
+	c.className = 'gcard'; c.dataset.word = w;
+	c.setAttribute('role', 'region'); c.setAttribute('aria-label', `Erklärung: ${w}`);
+	c.innerHTML = `<h3>${esc(w)}</h3>${glossHtml(w)}`;
+	b.parentElement.after(c);
+}
+/** the explanation files came: what shows "not loaded" now shows the text */
+function refreshGloss() {
+	if (glossSheet && !$('scrim').hidden) {
+		const s = $('sheet').querySelector('.gloss');
+		if (s) s.outerHTML = glossHtml(glossSheet);
+	}
+	const c = document.querySelector('.gcard');
+	if (c) c.innerHTML = `<h3>${esc(c.dataset.word)}</h3>${glossHtml(c.dataset.word)}`;
+}
+
 const RELEASE = 'wortnetz.release';
 function announceRelease() {
 	const b = buildInfo();
@@ -781,6 +849,7 @@ function announceRelease() {
 document.addEventListener('click', e => {
 	const b = e.target.closest('button');
 	if (!b) return;
+	if (b.dataset.gloss) { explain(b); return; }
 	if (b.dataset.open) { openSheet(b.dataset.open); return; }
 	if (b.hasAttribute('data-close')) { closeSheet(); offerUpdate(); return; }
 	if (b.dataset.day) { $('scrim').hidden = true; sheetPaused = false; openDay(b.dataset.day); return; }
@@ -841,6 +910,7 @@ async function main() {
 	if (rec.needsIntro(ST)) showIntro();
 	else openToday();
 	announceRelease();
+	requestAnimationFrame(() => setTimeout(loadGlosses, 0));	// after the board's first frame
 	// a new day while the page stays open: the next visit opens it
 	document.addEventListener('visibilitychange', () => {
 		if (document.hidden) return;
@@ -869,6 +939,7 @@ else framed();
 // for tools/ui-check.mjs: the page's own functions, read-only use
 window.__wortnetz = {
 	state: () => ST, game: () => G, today: () => TODAY, view: () => view, intro: () => intro,
+	gloss: () => ({ files: GLOSS.files, done: GLOSS.done, failed: GLOSS.failed, words: GLOSS.words.size }),
 	/** a tile's centre in page coordinates, as drawn now (rotation included) */
 	tileXY(i) { const [x, y] = XY(i); const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; },
 };

@@ -4,7 +4,7 @@
 //
 //	node tools/ui-check.mjs
 //	SHOTS=/tmp/ui         screenshots there
-//	ONLY=looks,play,...   some parts only (looks, play, intro, runout, storage, offline, dates)
+//	ONLY=looks,play,...   some parts only (looks, play, gloss, intro, runout, storage, offline, dates)
 //	BACKUP=/path.json     also import a real backup and compare; BACKUP_DAY=date
 //
 // Each check prints ok or FAIL; the exit code is the number of failures.
@@ -75,7 +75,8 @@ const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.
 async function open(o = {}) {
 	const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, acceptDownloads: true, ...o.ctx });
 	const page = await ctx.newPage();
-	const errors = [], missing = [];
+	const errors = [], missing = [], reqs = [];
+	page.on('request', r => reqs.push(r.url()));
 	page.on('response', r => { if (r.status() === 404) missing.push(r.url()); });
 	page.on('console', m => {
 		if (m.type() !== 'error') return;
@@ -91,9 +92,10 @@ async function open(o = {}) {
 	// the root font as iOS would set it (before the page's script runs: readyState "interactive")
 	if (o.root) await page.addInitScript(px => { document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = `${px}px`; }, { once: true }); }, o.root);
 	if (o.init) await page.addInitScript(o.init);
+	for (const [url, fn] of o.route || []) await page.route(url, fn);
 	await page.goto(o.url || BASE);
 	await ready(page);
-	return { ctx, page, errors };
+	return { ctx, page, errors, reqs };
 }
 const ready = page => page.waitForFunction(() => window.__wortnetz && window.__wortnetz.view && (window.__wortnetz.game() || ['end', 'over', 'intro'].includes(window.__wortnetz.view())), null, { timeout: 8000 }).catch(() => {});
 const W = page => page.evaluate(() => {
@@ -397,6 +399,99 @@ if (part('play')) {
 	await page.click('[data-close]');
 	check(!errors.length, 'play: no errors in the console', errors.join(' | '));
 	await ctx.close();
+}
+
+// ---------- word explanations: the sheet in play, the card after the solve ----------
+const glossOf = page => page.evaluate(() => window.__wortnetz.gloss());
+const glossDone = page => page.waitForFunction(() => { const g = window.__wortnetz.gloss(); return g.files && g.done >= g.files; }, null, { timeout: 8000 }).then(() => true, () => false);
+const userSelect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); return e ? getComputedStyle(e).userSelect : ''; }, sel);
+/** a game of today with its first (shortest) word found; route: Playwright routes for the gloss files */
+async function glossGame(o = {}) {
+	const r = await open({ ctx: { colorScheme: o.scheme || 'light', isMobile: true, hasTouch: true, ...(o.viewport && { viewport: o.viewport }) }, state: stateWith(), init: TOUCH, route: o.route });
+	await r.page.click('#pausecard');
+	const st = await W(r.page);
+	const words = Object.entries(st.targets).sort((a, b) => a[0].length - b[0].length || (a[0] < b[0] ? -1 : 1));
+	await drag(r.page, words[0][1].paths[0]);
+	await r.page.clock.runFor(100);
+	return { ...r, words, w1: words[0][0] };
+}
+if (part('gloss')) {
+	const { ctx, page, errors, reqs, words, w1 } = await glossGame();
+	check(await glossDone(page), 'gloss: the files come', JSON.stringify(await glossOf(page)));
+	const order = reqs.map(u => (/\/puzzles\/batch-/.test(u) ? 'b' : /\/puzzles\/gloss-/.test(u) ? 'g' : '')).join('');
+	check(/^[^g]*b[^g]*g/.test(order) && order.lastIndexOf('b') < order.indexOf('g'), 'gloss: asked for only after every batch, so the first board never waits for them', order.replace(/(.)\1+/g, '$1…'));
+	const t0 = await txt(page, '#ctime');
+	await page.click(`#chips [data-gloss="${w1}"]`);
+	check(await vis(page, '#sheet .gloss') && (await txt(page, '#sheetTitle')) === w1 && (await W(page)).pausedBy === 'menu', `gloss: in play a tap on ${w1} opens the sheet, the clock paused`);
+	check((await page.$$eval('#sheet .gloss li', l => l.length)) > 0 && (await txt(page, '#sheet .gloss .src')).startsWith('Aus Wiktionary: ') && (await txt(page, '#sheet .src')).includes('CC BY-SA 4.0'), 'gloss: meanings and the source line');
+	check(await userSelect(page, '#sheet .gloss li') === 'text', 'gloss: the explanation is selectable');
+	await page.clock.runFor(20000);
+	await page.click('[data-close]');
+	check(!(await W(page)).pausedBy && (await txt(page, '#ctime')) === t0, 'gloss: closed, the game goes on; the open time didn\'t count', `${t0} -> ${await txt(page, '#ctime')}`);
+	check(await userSelect(page, '#chips .chip') === 'none', 'gloss: chips stay not selectable');
+	const hit = await page.$eval('#chips .chip', e => { const b = e.getBoundingClientRect(), a = getComputedStyle(e, '::after'); return b.height + parseFloat(a.top) * -1 + parseFloat(a.bottom) * -1; });
+	check(hit >= 36, 'gloss: a chip\'s hit area is at least 36 px high', hit.toFixed(1));
+	for (const [w, t] of words) if (!(await W(page)).found.includes(w) && !(await W(page)).solved) await drag(page, t.paths[0]);
+	await page.waitForTimeout(1100);
+	check(await vis(page, '#end'), 'gloss: solved');
+	const [a, b] = await page.$$eval('#eFound [data-gloss]', c => c.slice(0, 2).map(x => x.dataset.gloss));
+	await page.click(`#eFound [data-gloss="${a}"]`);
+	const after = () => page.evaluate(() => { const c = document.querySelector('.gcard'); return c ? `${c.previousElementSibling && c.previousElementSibling.id}:${c.dataset.word}` : ''; });
+	check(await after() === `eFound:${a}` && (await page.$$eval('#eFound .sel', x => x.map(e => e.dataset.gloss).join())) === a, `gloss: after the solve a tap on ${a} opens the card under the chips`);
+	check(await userSelect(page, '.gcard li') === 'text', 'gloss: the card\'s text is selectable');
+	await page.click(`#eFound [data-gloss="${b}"]`);
+	check(await after() === `eFound:${b}` && (await page.$$eval('.gcard', x => x.length)) === 1 && (await page.$$eval('#eFound .sel', x => x.map(e => e.dataset.gloss).join())) === b, 'gloss: another chip moves the card');
+	await page.click(`#eFound [data-gloss="${b}"]`);
+	check(await after() === '' && !(await page.$('#eFound .sel')), 'gloss: a second tap closes it');
+	if (await page.evaluate(() => document.getElementById('eDet').hidden)) await page.click('#bDetails');
+	const xw = await page.$$eval('#eBonus .xw', x => x.map(e => e.dataset.gloss));
+	if (xw.length) {
+		await page.click(`#eBonus [data-gloss="${xw.at(-1)}"]`);
+		check((await page.evaluate(() => { const c = document.querySelector('.gcard'); return c && c.previousElementSibling.matches('#eBonus .wl'); })), 'gloss: Details\' Extrawörter explain too, the grey ones as well');
+		await page.click(`#eBonus [data-gloss="${xw.at(-1)}"]`);
+	} else check(false, 'gloss: the day has Extrawörter to tap');
+	check(!errors.length && await sideways(page) <= 0, 'gloss: no errors, nothing sideways', errors.join(' | '));
+	await ctx.close();
+	// looks: the sheet and the card at 402 and 1280, light and dark
+	for (const scheme of ['light', 'dark']) for (const width of [402, 1280]) {
+		const o = await glossGame({ scheme, viewport: { width, height: width > 800 ? 900 : 874 } });
+		await glossDone(o.page);
+		await o.page.click(`#chips [data-gloss="${o.w1}"]`);
+		const sh = await box(o.page, '#sheet');
+		check(sh && sh.b <= (width > 800 ? 900 : 874) + 0.5 && sh.x >= -0.5 && await sideways(o.page) <= 0, `gloss looks: the sheet fits, ${width} ${scheme}`);
+		await o.page.screenshot({ path: `${SHOTS}/gloss-sheet-${width}-${scheme}.png` });
+		await o.page.click('[data-close]');
+		for (const [w, t] of o.words) if (!(await W(o.page)).found.includes(w) && !(await W(o.page)).solved) await drag(o.page, t.paths[0]);
+		await o.page.waitForTimeout(1100);
+		await o.page.click(`#eFound [data-gloss="${o.w1}"]`);
+		const c = await box(o.page, '.gcard'), f = await box(o.page, '#eFound'), nx = await box(o.page, '#eFound ~ :not(.gcard):not([hidden])');
+		check(c && f && c.y >= f.b - 0.5 && (!nx || nx.y >= c.b - 0.5) && await sideways(o.page) <= 0, `gloss looks: the card sits under the chips, overlapping nothing, ${width} ${scheme}`);
+		await o.page.screenshot({ path: `${SHOTS}/gloss-card-${width}-${scheme}.png`, fullPage: true });
+		check(!o.errors.length, `gloss looks: no errors, ${width} ${scheme}`, o.errors.join(' | '));
+		await o.ctx.close();
+	}
+	// the files fail: the chips still answer, "not loaded"; a word the dictionary lacks says so
+	{
+		const o = await glossGame({ route: [['**/puzzles/gloss-*.json', r => r.abort()]] });
+		await o.page.clock.runFor(1000);
+		await o.page.click(`#chips [data-gloss="${o.w1}"]`);
+		check((await txt(o.page, '#sheet .gloss')) === 'Die Erklärungen sind noch nicht geladen.', 'gloss: without the files "noch nicht geladen", the game goes on');
+		await o.page.click('[data-close]');
+		check(!(await W(o.page)).pausedBy, 'gloss: without the files, closing resumes');
+		await o.ctx.close();
+	}
+	{
+		const none = async route => {
+			const r = await route.fetch(), j = await r.json();
+			for (const k of Object.keys(j.words)) j.words[k] = null;
+			await route.fulfill({ response: r, json: j });
+		};
+		const o = await glossGame({ route: [['**/puzzles/gloss-*.json', none]] });
+		await glossDone(o.page);
+		await o.page.click(`#chips [data-gloss="${o.w1}"]`);
+		check((await txt(o.page, '#sheet .gloss')) === 'Für dieses Wort steht nichts im Wörterbuch.', 'gloss: a word without an explanation says so');
+		await o.ctx.close();
+	}
 }
 
 // ---------- backup into an empty browser (done means 6); Undo ----------

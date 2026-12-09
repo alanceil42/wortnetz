@@ -23,6 +23,8 @@
 # - no zu-infinitive as a target (ANZULEGEN); easy days skip a compound that already failed
 # 0.2.2: short imperatives (LIEG) are bonus words; allow.txt holds sailing words
 # 0.5: no board over HARD_CAP by the page's expected time (draft3): busy boards were the slow days
+# 0.6: word explanations: --redo, --rebonus and a new batch end with gloss.py for the batches they
+#   wrote (needs the Wiktionary dump in --data)
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -684,6 +686,7 @@ def rebonus(a):
 	targets and its id stay. Refuses when a day's targets would change (that needs --redo).
 	Older batches and days before rules-from.txt's date stay as played."""
 	start = rules_from()
+	written = []
 	for fn, batch in batches(a.out):
 		if batch.get('gen', '') < 'g4': continue
 		added = removed = days = 0
@@ -703,6 +706,8 @@ def rebonus(a):
 			d['bonus'] = new
 		write_json(os.path.join(a.out, fn), batch, separators=(',', ':'))
 		print(f'wrote {fn}: {days} days changed, {added} bonus words added, {removed} removed', flush=True)
+		written.append(fn)
+	glosses(a, written)
 
 
 def redo(a, dates):
@@ -763,6 +768,13 @@ def redo(a, dates):
 			+ ' '.join(sorted(b['targets'], key=lambda w: (-len(w), w))), flush=True)
 	write_json(os.path.join(a.out, fn), batch, separators=(',', ':'))
 	print('wrote', fn, flush=True)
+	glosses(a, [fn])
+
+
+def glosses(a, files):
+	"""the word explanations of the batches just written (gloss.py), so they never lag behind"""
+	import gloss
+	if files: gloss.run(a.out, a.data, files)
 
 
 def write_json(path, obj, **kw):
@@ -882,9 +894,14 @@ def main():
 			json.dump(batch, f, ensure_ascii=False, separators=(',', ':'))
 	os.replace(out + '.part', out)
 	# the index the page reads: every batch file in the folder, by start date
-	idx = [{'file': fn, 'start': b['start'], 'days': len(b['days'])} for fn, b in batches(a.out)]
-	write_json(os.path.join(a.out, 'index.json'), {'v': 1, 'batches': idx}, indent='\t')
+	# (an earlier batch keeps its explanations: its gloss file still covers the days kept)
+	ipath = os.path.join(a.out, 'index.json')
+	old = {i['file']: i for i in json.load(open(ipath, encoding='utf-8'))['batches']} if os.path.exists(ipath) else {}
+	idx = [dict({'file': fn, 'start': b['start'], 'days': len(b['days'])},
+		**({'gloss': old[fn]['gloss']} if 'gloss' in old.get(fn, {}) else {})) for fn, b in batches(a.out)]
+	write_json(ipath, {'v': 1, 'batches': idx}, indent='\t')
 	print('wrote', out, 'and index.json', flush=True)
+	glosses(a, [name])
 
 
 if __name__ == '__main__':

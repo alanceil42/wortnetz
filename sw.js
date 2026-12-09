@@ -30,6 +30,7 @@ const FILES = [
 	'src/core/example.js',
 	'src/core/filename.js',
 	'src/core/game.js',
+	'src/core/gloss.js',
 	'src/core/platform.js',
 	'src/core/records.js',
 	'src/core/share.js',
@@ -61,7 +62,9 @@ async function install() {
 	};
 	await Promise.all(FILES.map(put));
 	const idx = await (await cache.match('puzzles/index.json')).json();
-	await Promise.all((idx.batches || []).map(b => put(`puzzles/${encodeURIComponent(b.file)}`)));
+	// each batch and its word explanations (an older index has no gloss field)
+	await Promise.all((idx.batches || []).flatMap(b => [b.file, b.gloss])
+		.filter(f => typeof f === 'string' && f).map(f => put(`puzzles/${encodeURIComponent(f)}`)));
 	await Promise.all(OPTIONAL.map(async url => {
 		try { const r = await fresh(url); if (r.ok) await cache.put(url, r); } catch { /* not there */ }
 	}));
