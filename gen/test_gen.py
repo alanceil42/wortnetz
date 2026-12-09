@@ -196,6 +196,77 @@ class Seeds(unittest.TestCase):
 		self.assertEqual(after[1]['redo'], 1)
 		self.assertEqual(after[1]['theme']['group'], before[1]['theme']['group'])
 		self.assertEqual(len({d['headline'] for d in after}), 3)
+		# the redo ends with the batch's word explanations (gloss.py)
+		idx = json.load(open(os.path.join(out, 'index.json'), encoding='utf-8'))['batches']
+		self.assertEqual(idx[0]['gloss'], 'gloss-2030-03-02.json')
+		words = json.load(open(os.path.join(out, idx[0]['gloss']), encoding='utf-8'))['words']
+		self.assertTrue({w for d in after for w in list(d['targets']) + d['bonus']} <= set(words))
+
+
+class Gloss(unittest.TestCase):
+	import gloss
+
+	def sense(self, g, n='1', tags=(), raw=(), form=None):
+		s = {'glosses': g if isinstance(g, list) else [g], 'sense_index': n, 'tags': list(tags), 'raw_tags': list(raw)}
+		if form: s['tags'].append('form-of'); s['form_of'] = [{'word': form}]
+		return s
+
+	def test_key(self):
+		self.assertEqual(self.gloss.key('Straße'), 'STRASSE')
+		self.assertEqual(self.gloss.key('GRÖẞE'), 'GRÖSSE')
+		self.assertEqual(self.gloss.key('Bär'), 'BÄR')
+
+	def test_meaning(self):
+		m = self.gloss.meaning
+		self.assertEqual(m(self.sense('Gebäude', '2', ['colloquial', 'figurative', 'transitive'])),
+			'[2] umgangssprachlich, übertragen: Gebäude')
+		self.assertEqual(m(self.sense(['Teil', 'Unterseite eines Schiffs'], '4a')), '[4a] Unterseite eines Schiffs')
+		self.assertEqual(m(self.sense('Frucht der Pflanze,^([1]) die wie unter ^([2]) gilt;')),
+			'[1] Frucht der Pflanze, die wie unter [2] gilt')
+		for t in ('vulgar', 'impolite', 'no-gloss'): self.assertIsNone(m(self.sense('x', tags=[t])), t)
+		self.assertIsNone(m(self.sense('x', raw=['beleidigend'])))
+		self.assertIsNone(m(self.sense('x', tags=['derogatory'])))
+		self.assertEqual(m(self.sense('x', tags=['derogatory']), last=True), '[1] abwertend: x')
+		long = m(self.sense('wort ' * 60, ''))
+		self.assertTrue(len(long) <= self.gloss.MAX_CHARS and long.endswith('wort…'), long)
+
+	def test_explain(self):
+		ex = self.gloss.explain
+		haus = {'word': 'Haus', 'pos_title': 'Substantiv', 'senses': [self.sense(f'b{i}', str(i)) for i in range(1, 7)]}
+		form = {'word': 'Häuser', 'pos_title': 'Deklinierte Form', 'senses': [self.sense('Plural', '', form='Haus')]}
+		hau = {'word': 'Haus', 'pos_title': 'Deklinierte Form', 'senses': [self.sense('Genitiv', '', form='Hau')]}
+		self.assertEqual(ex([form], {'Haus': [haus]}), ([['Haus', 'Substantiv', ['[1] b1', '[2] b2', '[3] b3', '[4] b4']]], 'base'))
+		# an own entry wins over a form-of line of the same word
+		self.assertEqual(ex([haus, hau], {'Hau': [haus]})[1], 'own')
+		self.assertEqual(ex([], {}), (None, 'none'))
+		# derogatory only when nothing else; vulgar never
+		mies = {'word': 'mies', 'pos_title': 'Adjektiv', 'senses': [self.sense('schlecht', tags=['derogatory'])]}
+		self.assertEqual(ex([mies], {})[0], [['mies', 'Adjektiv', ['[1] abwertend: schlecht']]])
+		both = dict(mies, senses=mies['senses'] + [self.sense('gut', '2')])
+		self.assertEqual(ex([both], {})[0], [['mies', 'Adjektiv', ['[2] gut']]])
+		self.assertEqual(ex([dict(mies, senses=[self.sense('x', tags=['vulgar'])])], {}), (None, 'none'))
+		self.assertEqual(len(ex([haus] * 5, {})[0]), self.gloss.MAX_ENTRIES)
+
+	@unittest.skipUnless(os.path.exists(os.path.join(DATA, 'dewiktionary-2026-11-01.jsonl.gz')), 'no Wiktionary dump')
+	def test_batch_coverage_and_same_bytes(self):
+		# the batch of 2026-11-30 by the rules: nearly every target, most bonus words; a second run
+		# gives the files in puzzles/ byte for byte
+		import json, shutil, tempfile
+		out = tempfile.mkdtemp()
+		puz = os.path.join(HERE, '..', 'puzzles')
+		for f in os.listdir(puz): shutil.copy(os.path.join(puz, f), out)
+		for f in os.listdir(out):
+			if f.startswith('gloss-'): os.remove(os.path.join(out, f))
+		self.gloss.run(out, DATA)
+		for f in sorted(os.listdir(puz)):
+			with open(os.path.join(puz, f), 'rb') as x, open(os.path.join(out, f), 'rb') as y:
+				self.assertEqual(x.read(), y.read(), f)
+		b = json.load(open(os.path.join(puz, 'batch-2026-11-30.json'), encoding='utf-8'))
+		g = json.load(open(os.path.join(puz, 'gloss-2026-11-30.json'), encoding='utf-8'))['words']
+		T = {w for d in b['days'] for w in d['targets']}
+		B = {w for d in b['days'] for w in d['bonus']} - T
+		self.assertGreaterEqual(sum(1 for w in T if g[w]), 2137)
+		self.assertGreaterEqual(sum(1 for w in B if g[w]), 3480)
 
 
 class Preview(unittest.TestCase):

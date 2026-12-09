@@ -36,8 +36,10 @@ test('no style attribute written into markup strings (the policy blocks them)', 
 test('no request leaves the site: no http(s) URL in the page code', () => {
 	for (const f of [...walk('src'), 'index.html']) {
 		// the exceptions are links, navigations the player chooses, never fetched by the page: the
-		// original game, credited in "So geht's", and the source with its releases, in the foot
-		const links = ['https://pzlgames.com/games/zanagrams/', 'https://github.com/alanceil42/wortnetz'];
+		// original game, credited in "So geht's", the source with its releases, in the foot, and a
+		// word explanation's source line (its Wiktionary entry, the licence)
+		const links = ['https://pzlgames.com/games/zanagrams/', 'https://github.com/alanceil42/wortnetz',
+			'https://de.wiktionary.org/wiki/', 'https://creativecommons.org/licenses/by-sa/4.0/'];
 		const urls = (read(f).match(/https?:\/\/[^\s'"`)]+/g) || []).filter(u => !u.startsWith('http://www.w3.org/') && !links.includes(u));
 		assert.deepEqual(urls, [], f);
 	}
