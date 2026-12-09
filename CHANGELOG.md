@@ -7,6 +7,9 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- Einstellungen, Version: the version and its build, and "Neue Version laden", which looks for a
+  newer version and loads it at once, in the middle of a puzzle too (the puzzle goes on after it).
+
 ## 0.5.1 - 2026-12-08
 
 A more telling debug report.

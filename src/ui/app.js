@@ -596,6 +596,11 @@ function openSheet(kind) {
 		<div class="group"><h3>Fehler melden</h3>
 			<button class="btn" type="button" data-act="debug"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Debug-Bericht sichern</button>
 			<p class="note">Eine Datei mit deinen Spielen (Wörter, Zeiten, Tipps), Einstellungen, Gerät und den letzten Fehlern. Kein Name, keine Bilder.</p>
+		</div>
+		<div class="group"><h3>Version</h3>
+			<p class="text" id="sVer">Version ${esc(buildInfo().version)} · ${esc(buildInfo().commit || 'dev')}</p>
+			<button class="btn" type="button" data-act="update">Neue Version laden</button>
+			<p class="note" id="sUpd" aria-live="polite">${UPD_TEXT.idle}</p>
 		</div>`;
 	} else if (kind === 'archive') {
 		const days = reached(DAYS, TODAY);
@@ -742,6 +747,17 @@ document.addEventListener('pointerdown', e => {
 }, true);
 
 // ---------- a new release ----------
+/** the line under "Neue Version laden" in Einstellungen, before and after the tap */
+const UPD_TEXT = {
+	idle: 'Lädt eine neuere Version, wenn es eine gibt. Ein laufendes Rätsel geht danach weiter.',
+	look: 'Sucht …',
+	load: 'Lädt die neue Version …',
+	reload: 'Startet neu …',
+	none: 'Das ist die neueste Version.',
+	offline: 'Keine Verbindung. Später noch einmal.',
+	failed: 'Die neue Version lädt nicht. Später noch einmal.',
+	slow: 'Lädt noch. Gleich noch einmal tippen.',
+};
 /** a game runs: started, not solved, on the board. The toast waits for its end */
 const gameRuns = () => view === 'play' && G && G.startedAt && !G.solved;
 function offerUpdate() {
@@ -772,6 +788,14 @@ document.addEventListener('click', e => {
 	if (act === 'export') { doExport().catch(err => toast(`Export fehlgeschlagen: ${err.message}`, { warn: true })); }
 	else if (act === 'import') { $('fImport').click(); }
 	else if (act === 'debug') { debugReport().catch(err => toast(`Bericht fehlgeschlagen: ${err.message}`, { warn: true })); }
+	else if (act === 'update') {
+		const say = t => { const n = $('sUpd'); if (n) n.textContent = t; };
+		b.disabled = true;
+		upd.loadNew(step => say(UPD_TEXT[step]), persist).then(r => {
+			say(UPD_TEXT[r]);
+			if (r !== 'reload') b.disabled = false;
+		}, () => { say(UPD_TEXT.failed); b.disabled = false; });
+	}
 	else if (act === 'toast') { const u = actionFn; actionFn = null; $('toast').hidden = true; if (u) u(); }
 	else if (act === 'example') {
 		// the example puzzle again; the game stays paused by the menu and goes on afterwards

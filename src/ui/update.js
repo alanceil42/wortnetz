@@ -7,11 +7,12 @@
 const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
 let reg = null, reloading = false, lastCheck = 0, busy = () => false;
 
-/** the new release controls the page: reload into it, but not in the middle of a game */
-function reloadWhenTaken() {
+/** the new release controls the page: reload into it, but not in the middle of a game unless
+ * the player asked for it (force: "Neue Version laden") */
+function reloadWhenTaken(force = false) {
 	sw.addEventListener('controllerchange', function go() {
 		if (reloading) return;
-		if (busy()) { setTimeout(go, 1000); return; }
+		if (busy() && !force) { setTimeout(go, 1000); return; }
 		reloading = true;
 		location.reload();
 	});
@@ -87,15 +88,52 @@ export function check() {
 	reg.update().catch(() => { /* offline: next time */ });
 }
 
-/** "Neu laden": the waiting release takes over, the page reloads */
-export function takeNow() {
+/** "Neu laden": the waiting release takes over, the page reloads; force: also during a game */
+export function takeNow(force = false) {
 	if (!reg || !reg.waiting) { location.reload(); return; }
-	reloadWhenTaken();
+	reloadWhenTaken(force);
 	skip(reg.waiting);
 	// if the browser holds the new release back, reload anyway: the old one, whole (it then takes
 	// over at the next start)
 	setTimeout(() => { if (!reloading) { reloading = true; location.reload(); } }, 6000);
 }
+/**
+ * "Neue Version laden" in Einstellungen: ask the server now (not at most once a minute), wait while
+ * a new release installs, then take it over and reload, during a game too: the player asked, and
+ * save() keeps the game first. Without a worker (a checkout that wasn't archived, an old browser)
+ * a plain reload.
+ * @param {(s: 'look'|'load') => void} step what it does now, for the line under the button
+ * @param {() => void} save called right before the reload
+ * @returns {Promise<'none'|'offline'|'failed'|'slow'|'reload'>} none: this is the newest release;
+ *   offline: the server didn't answer; failed: the new release didn't install; slow: it still
+ *   installs after LOAD_WAIT (it waits, and takes over at the next start or by another tap)
+ */
+export async function loadNew(step, save) {
+	if (!sw || !reg) { save(); location.reload(); return 'reload'; }
+	step('look');
+	lastCheck = Date.now();
+	try { await reg.update(); } catch { return 'offline'; }
+	const w = reg.installing || reg.waiting;
+	if (!w) return 'none';
+	if (w.state !== 'installed') {
+		step('load');
+		const got = await new Promise(res => {
+			const t = setTimeout(() => res('slow'), LOAD_WAIT);
+			const on = () => {
+				if (w.state === 'installed' || w.state === 'activated') { clearTimeout(t); res('ok'); }
+				else if (w.state === 'redundant') { clearTimeout(t); res('failed'); }
+			};
+			w.addEventListener('statechange', on);
+			on();
+		});
+		if (got !== 'ok') return got;
+	}
+	save();
+	takeNow(true);
+	return 'reload';
+}
+export const LOAD_WAIT = 30000;
+
 /** ask a waiting worker to take over; again while it doesn't (Chromium sometimes holds a release
 	back that a page asks for right at its start; ui-check saw it about one reload in three) */
 function skip(w, tries = 0) {

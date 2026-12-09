@@ -739,6 +739,39 @@ if (part('offline')) {
 	check(took === 'ddddddd' ? toasts.includes('Neue Version geladen.') : took === 'ccccccc', `update: found at the start, ${took === 'ddddddd' ? 'it took over and said so' : 'held back by Chromium, the old release whole'}`, `${took} ${toasts}`);
 	check(!errors.length, 'offline and updates: no errors in the console', errors.join(' | '));
 	await ctx.close();
+	// "Neue Version laden" in Einstellungen: the newest already, offline, a new one during a game
+	{
+		ROOT = build('eeeeeee');
+		const { ctx, page, errors } = await open({ ctx: { isMobile: true, hasTouch: true }, state: stateWith() });
+		check(await swReady(page), 'load new: the worker controls the page');
+		const words = Object.entries((await W(page)).targets);
+		await page.click('#pausecard');
+		await drag(page, words[0][1].paths[0]);
+		const before = await W(page);
+		await page.click('.hdr [data-open="settings"]');
+		check(await txt(page, '#sVer') === `Version ${VERSION} · eeeeeee`, 'load new: Einstellungen, Version: the version and the commit', await txt(page, '#sVer'));
+		const said = t => page.waitForFunction(x => document.getElementById('sUpd').textContent === x, t, { timeout: 15000 }).then(() => true, () => false);
+		await page.click('[data-act="update"]');
+		check(await said('Das ist die neueste Version.'), 'load new: nothing newer: "Das ist die neueste Version."', await txt(page, '#sUpd'));
+		await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+		await page.screenshot({ path: `${SHOTS}/update-button-390.png` });
+		// the server doesn't answer with a worker (Chromium's offline mode doesn't reach the
+		// worker's update fetch; a missing sw.js fails it the same way)
+		ROOT = join(BUILDS, 'gone');
+		await page.click('[data-act="update"]');
+		check(await said('Keine Verbindung. Später noch einmal.'), 'load new: no answer from the server: "Keine Verbindung."', await txt(page, '#sUpd'));
+		ROOT = build('fffffff');
+		const loaded = await Promise.all([page.waitForEvent('load', { timeout: 45000 }), page.click('[data-act="update"]')]).then(() => true, () => false);
+		check(loaded, 'load new: a new release during a game: the page reloads');
+		await ready(page);
+		const after = await W(page);
+		check(await css(page) === 'fffffff' && (await versionLine(page)).includes('fffffff'), 'load new: … into the new release', await css(page));
+		check(await view(page) === 'play' && after.startedAt === before.startedAt && JSON.stringify(after.found) === JSON.stringify(before.found) && !after.solved, 'load new: … the game goes on with its words and start', JSON.stringify({ b: before.found, a: after.found }));
+		check((await txt(page, '#toast')).includes('Neue Version geladen.'), 'load new: … and says "Neue Version geladen."', await txt(page, '#toast'));
+		check(JSON.stringify(await cacheNames(page)) === '["wortnetz-fffffff"]', 'load new: the old release\'s cache is gone', JSON.stringify(await cacheNames(page)));
+		check(!errors.length, 'load new: no errors in the console', errors.join(' | '));
+		await ctx.close();
+	}
 	ROOT = REPO;
 }
 
