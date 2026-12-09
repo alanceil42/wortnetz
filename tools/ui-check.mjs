@@ -78,10 +78,13 @@ async function open(o = {}) {
 	const errors = [], missing = [], reqs = [];
 	page.on('request', r => reqs.push(r.url()));
 	page.on('response', r => { if (r.status() === 404) missing.push(r.url()); });
+	page.on('requestfailed', r => missing.push(r.url()));
 	page.on('console', m => {
 		if (m.type() !== 'error') return;
-		// the site's optional settings (local/config.json) are absent unless a site sets them
-		if (/status of 404/.test(m.text()) && missing.length && missing.every(u => u.endsWith('/local/config.json'))) return;
+		// the site's optional settings (local/config.json) are absent unless a site sets them; the
+		// page's look at the server's sw.js fails where a test takes the server away or goes offline
+		// (the page goes on without the answer)
+		if (/^Failed to load resource/.test(m.text()) && missing.length && missing.every(u => /\/(local\/config\.json|sw\.js)$/.test(u))) return;
 		errors.push(m.text());
 	});
 	page.on('pageerror', e => errors.push(`pageerror ${e.message}`));
@@ -875,7 +878,7 @@ if (part('offline')) {
 		const [dr] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="debug"]')]);
 		await dr.saveAs(`${SHOTS}/update-report.json`);
 		const u = JSON.parse(readFileSync(`${SHOTS}/update-report.json`, 'utf8')).update;
-		check(u && u.page === 'fffffff' && u.server === 'fffffff' && JSON.stringify(u.releases) === '["wortnetz-fffffff"]' && /active activated/.test(u.workers) && u.trace.some(t => t.includes('registered')), 'load new: the debug report names the page\'s release, the server\'s, the workers, the caches, what was seen', JSON.stringify(u));
+		check(u && u.page === 'fffffff' && u.server === 'fffffff' && JSON.stringify(u.releases) === '["wortnetz-fffffff"]' && /active activated/.test(u.workers) && u.trace.some(t => t.includes('registered')) && u.trace.some(t => t.includes('check: server fffffff')), 'load new: the debug report names the page\'s release, the server\'s, the workers, the caches, what was seen (the look at every start too)', JSON.stringify(u));
 		check(!errors.length, 'load new: no errors in the console', errors.join(' | '));
 		await ctx.close();
 	}

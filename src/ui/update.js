@@ -20,10 +20,16 @@ const workers = () => {
 	return reg ? `installing ${st(reg.installing)}, waiting ${st(reg.waiting)}, active ${st(reg.active)}` : 'not registered';
 };
 
-/** the release the server has now: the commit in its sw.js; null without an answer or in a checkout */
+/**
+ * The release the server has now: the commit in its sw.js; null without an answer or in a checkout.
+ * Fetched anew into the browser's HTTP cache ('reload'), which matters as much as the answer: Safari
+ * compares the sw.js there when it looks for a new release, despite no-cache and updateViaCache
+ * 'none', and found nothing new while the server had a new release, until its cache was emptied.
+ * So every look for a new release fetches it first.
+ */
 async function serverRelease() {
 	try {
-		const r = await fetch('sw.js', { cache: 'no-store' });
+		const r = await fetch('sw.js', { cache: 'reload' });
 		const m = r.ok && (await r.text()).match(/const COMMIT = '([0-9a-f]{4,40})'/);
 		return m ? m[1] : null;
 	} catch {
@@ -109,6 +115,8 @@ export function startUpdates(o) {
 		look();
 		watch(r.installing);
 		r.addEventListener('updatefound', () => watch(r.installing));
+		// at every start: the browser's own look may read a stale sw.js (serverRelease)
+		check();
 	}).catch(err => o.log(`service worker: ${err && err.message}`));
 	// a Home Screen app comes back without a navigation: look for a new release then
 	document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
@@ -118,7 +126,9 @@ export function startUpdates(o) {
 export function check() {
 	if (!reg || Date.now() - lastCheck < 60000) return;
 	lastCheck = Date.now();
-	reg.update().then(() => note(`check: ${workers()}`), err => note(`check failed: ${err && err.message}`));
+	serverRelease()
+		.then(server => { note(`check: server ${server}`); return reg.update(); })
+		.then(() => note(`check: ${workers()}`), err => note(`check failed: ${err && err.message}`));
 }
 
 /** "Neu laden": the waiting release takes over, the page reloads; force: also during a game */
@@ -145,16 +155,14 @@ export async function loadNew(step, save) {
 	if (!sw || !reg) { save(); location.reload(); return 'reload'; }
 	step('look');
 	lastCheck = Date.now();
-	note(`Neue Version laden: ${workers()}`);
+	const page = buildInfo().commit, server = await serverRelease();
+	note(`Neue Version laden: page ${page}, server ${server}, ${workers()}`);
 	try { await reg.update(); } catch (err) { note(`update() failed: ${err && err.message}`); return 'offline'; }
 	note(`update() done: ${workers()}`);
 	let w = reg.installing || reg.waiting;
 	if (!w) {
-		// the browser says nothing is new: "the newest" only when the server says so too (Safari on
-		// iOS once answered so while the server had a new release); a new release the browser
-		// reports a moment late is waited for
-		const page = buildInfo().commit, server = await serverRelease();
-		note(`page ${page}, server ${server}`);
+		// the browser says nothing is new: "the newest" only when the server says so too; a new
+		// release the browser reports a moment late is waited for
 		if (!page || !server || server === page) return 'none';
 		w = await soon(() => reg.installing || reg.waiting, NEW_WAIT);
 		note(`after ${NEW_WAIT / 1000} s: ${workers()}`);
