@@ -148,6 +148,11 @@ svg.board.turn { animation: turn .35s ease-out; }
 .chips, .wl { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .chip { font-size: calc(13 * var(--t)); font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 8px; background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good-text); }
 .chip.b { background: color-mix(in srgb, var(--bonus) 18%, transparent); color: var(--bonus-text); }
+/* found words are buttons (a tap explains them): the look stays, the hit area is at least 36 px
+   high; neighbours' areas overlap in the 6 px gap, the nearer chip's own box wins */
+.chip, .wl .xw { position: relative; }
+.chip::after, .wl .xw::after { content: ''; position: absolute; inset: -6px -3px; }
+.chip.sel, .wl .xw.sel { box-shadow: 0 0 0 2px var(--accent); }
 
 /* cards: the first run, the end of the boards */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -244,9 +249,21 @@ td.n { color: var(--muted); width: 1.5em; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--good); margin-right: 4px; vertical-align: -1px; }
 .legend i.e { width: 3px; border-radius: 2px; background: var(--muted); }
 #eBonus .wl { justify-content: flex-start; }
-.wl span:not(.chip) { font-size: calc(13 * var(--t)); font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
-.wl span.b:not(.chip) { color: var(--bonus-text); border-color: transparent; background: color-mix(in srgb, var(--bonus) 18%, transparent); }
+.wl .xw { font-size: calc(13 * var(--t)); font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+.wl .xw.b { color: var(--bonus-text); border-color: transparent; background: color-mix(in srgb, var(--bonus) 18%, transparent); }
 #eDet .note { margin-top: 6px; }
+
+/* word explanations: in the sheet (play) and the card under the chips (after the solve); the
+   text is selectable (Look Up), chips and board are not */
+.gloss { display: flex; flex-direction: column; gap: 8px; }
+/* #end: over the end screen's small-caps headings */
+.gloss h3, #end .gloss h3 { margin: 2px 0 0; font-size: calc(14 * var(--t)); font-weight: 600; color: var(--muted); text-transform: none; letter-spacing: normal; }
+.gloss ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: calc(15 * var(--t)); line-height: 1.4; }
+.gloss .n { color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
+.gloss .src { margin: 4px 0 0; font-size: calc(12 * var(--t)); color: var(--muted); }
+.gloss a { color: inherit; }
+.gcard { margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-align: left; -webkit-user-select: text; user-select: text; }
+#end .gcard > h3 { margin: 0 0 4px; font-size: calc(16 * var(--t)); letter-spacing: .04em; color: var(--ink); text-transform: none; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .btns .btn { flex: 1 1 8em; }
 

@@ -40,6 +40,14 @@ test('the list names every file index.html and the manifest point at', () => {
 	for (const r of [...refs, ...man, 'puzzles/index.json', 'config.json']) assert.ok(FILES.includes(r), `missing in sw.js: ${r}`);
 });
 
+test('install takes every batch and its word explanations from the index', () => {
+	const inst = sw.slice(sw.indexOf('async function install'), sw.indexOf("self.addEventListener('install'"));
+	assert.match(inst, /flatMap\(b => \[b\.file, b\.gloss\]\)/);
+	assert.match(inst, /\.filter\(f => typeof f === 'string' && f\)/, 'an index without gloss fields still installs');
+	const idx = JSON.parse(read('puzzles/index.json'));
+	for (const b of idx.batches) assert.ok(existsSync(join(root, 'puzzles', b.gloss)), `${b.file}: its gloss file ${b.gloss}`);
+});
+
 test('one cache per release: the commit from git archive, our prefix only', () => {
 	assert.match(sw, /const COMMIT = '\$Format:%h\$';/);
 	assert.match(read('.gitattributes'), /^sw\.js export-subst$/m);
