@@ -5,7 +5,8 @@ docs/HOW-IT-WORKS.md has the core (the game, expected times, what is kept, offli
 generator), written for someone who codes.
 
 - Changes: one task, one branch `claude/<topic>` from an up-to-date main, one pull request;
-  never push to main, force-push (`--force-with-lease`) only that branch. Merging: as the
+  never push to main, never force-push: a branch behind main gets main merged in, and pushed
+  history is never rewritten (no rebase, amend or squash after a push). Merging: as the
   maintainer's setup says; without it, the pull request stays open for the maintainer.
   User-visible changes get a line under "## Unreleased" in CHANGELOG.md, in the same pull
   request. No `Claude-Session:` line and no session links in commits.
