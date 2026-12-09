@@ -745,6 +745,7 @@ async function debugReport() {
 			// every word the list didn't know: what 0.1's claim button sent
 			rejected: pick('word').filter(e => e.res === 'invalid').map(({ game, puzzle, w, t }) => ({ game, puzzle, w, t })),
 			backup: { lastExport: ST.lastExport, unsaved: rec.unsaved(ST) },
+			update: await upd.swReport(),
 			games,
 		},
 	});

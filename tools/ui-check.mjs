@@ -855,15 +855,27 @@ if (part('offline')) {
 		ROOT = join(BUILDS, 'gone');
 		await page.click('[data-act="update"]');
 		check(await said('Keine Verbindung. Später noch einmal.'), 'load new: no answer from the server: "Keine Verbindung."', await txt(page, '#sUpd'));
+		// the browser reports nothing new while the server has a new release (Safari on iOS did):
+		// not "the newest" but "lädt nicht", logged; a new release reported a moment late: waited for
 		ROOT = build('fffffff');
+		await page.evaluate(() => { const P = ServiceWorkerRegistration.prototype; P.realUpdate = P.update; P.update = async function () { return this; }; });
+		await page.click('[data-act="update"]');
+		check(await said('Die neue Version lädt nicht. Später noch einmal.'), 'load new: the server has a new release, the browser installs nothing: "lädt nicht", never "neueste"', await txt(page, '#sUpd'));
+		check((await page.evaluate(() => localStorage.getItem('wortnetz.errors') || '')).includes('the server has fffffff, the browser installs nothing'), 'load new: … and the error log says so');
+		await page.evaluate(() => { const P = ServiceWorkerRegistration.prototype; P.update = function () { setTimeout(() => P.realUpdate.call(this), 500); return Promise.resolve(this); }; });
 		const loaded = await Promise.all([page.waitForEvent('load', { timeout: 45000 }), page.click('[data-act="update"]')]).then(() => true, () => false);
-		check(loaded, 'load new: a new release during a game: the page reloads');
+		check(loaded, 'load new: a new release during a game, reported late by the browser: the page reloads');
 		await ready(page);
 		const after = await W(page);
 		check(await css(page) === 'fffffff' && (await versionLine(page)).includes('fffffff'), 'load new: … into the new release', await css(page));
 		check(await view(page) === 'play' && after.startedAt === before.startedAt && JSON.stringify(after.found) === JSON.stringify(before.found) && !after.solved, 'load new: … the game goes on with its words and start', JSON.stringify({ b: before.found, a: after.found }));
 		check((await txt(page, '#toast')).includes('Neue Version geladen.'), 'load new: … and says "Neue Version geladen."', await txt(page, '#toast'));
 		check(JSON.stringify(await cacheNames(page)) === '["wortnetz-fffffff"]', 'load new: the old release\'s cache is gone', JSON.stringify(await cacheNames(page)));
+		await page.click('.hdr [data-open="settings"]');
+		const [dr] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="debug"]')]);
+		await dr.saveAs(`${SHOTS}/update-report.json`);
+		const u = JSON.parse(readFileSync(`${SHOTS}/update-report.json`, 'utf8')).update;
+		check(u && u.page === 'fffffff' && u.server === 'fffffff' && JSON.stringify(u.releases) === '["wortnetz-fffffff"]' && /active activated/.test(u.workers) && u.trace.some(t => t.includes('registered')), 'load new: the debug report names the page\'s release, the server\'s, the workers, the caches, what was seen', JSON.stringify(u));
 		check(!errors.length, 'load new: no errors in the console', errors.join(' | '));
 		await ctx.close();
 	}
