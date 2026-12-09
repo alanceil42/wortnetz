@@ -61,6 +61,7 @@ are made in advance by a Python generator and shipped as JSON, a year at a time.
     node tools/ui-check.mjs        the page in Chromium (Playwright): looks at three widths and
                                    text sizes, a game, the first run, offline and updates
     bash tools/vendor.sh --check   the vendored files match their pinned commit
+    bash tools/public-check.sh     nothing private in the files and the new commits
 
 To look at it locally: `npm run serve`, then <http://localhost:8002/>.
 

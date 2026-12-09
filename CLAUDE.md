@@ -9,6 +9,8 @@ generator), written for someone who codes.
   maintainer's setup says; without it, the pull request stays open for the maintainer.
   User-visible changes get a line under "## Unreleased" in CHANGELOG.md, in the same pull
   request. No `Claude-Session:` line and no session links in commits.
+- Before each commit: `bash tools/public-check.sh` (and on a pull request's text before it goes
+  up: `bash tools/public-check.sh FILE`); a hit: rewrite, never push past it.
 - Before pushing: `npm test`, `bash tools/vendor.sh --check`, and `node tools/ui-check.mjs` for
   anything the page shows. The maintainer's own tests run outside this repository; say in the
   pull request when a change touches the game core, the backup file or the service worker.
