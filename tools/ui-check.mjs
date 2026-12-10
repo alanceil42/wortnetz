@@ -1,14 +1,15 @@
-// ui-check.mjs — the page in a real browser (Playwright's Chromium, or CHROME=/path): its looks,
-// a game, the first run, the notice before the boards run out, offline and updates. It serves the
-// repository itself, under /wortnetz/ as on GitHub Pages.
+// ui-check.mjs — the page in a real browser (Playwright's Chromium, or CHROME=/path; or WebKit,
+// Safari's engine): its looks, a game, the first run, the notice before the boards run out, offline
+// and updates. It serves the repository itself, under /wortnetz/ as on GitHub Pages.
 //
 //	node tools/ui-check.mjs
 //	SHOTS=/tmp/ui         screenshots there
 //	ONLY=looks,play,...   some parts only (looks, play, gloss, intro, runout, storage, offline, dates)
 //	BACKUP=/path.json     also import a real backup and compare; BACKUP_DAY=date
+//	BROWSER=webkit        Playwright's WebKit instead of Chromium (CHROME is then ignored)
 //
 // Each check prints ok or FAIL; the exit code is the number of failures.
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,10 @@ const SHOTS = process.env.SHOTS || '/tmp/ui';
 mkdirSync(SHOTS, { recursive: true });
 let fails = 0, n = 0;
 const check = (ok, what, extra = '') => { n++; if (!ok) fails++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${extra ? `  (${extra})` : ''}`); };
-const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+const WEBKIT = process.env.BROWSER === 'webkit';
+if (process.env.BROWSER && !WEBKIT && process.env.BROWSER !== 'chromium') throw new Error(`BROWSER=${process.env.BROWSER}: chromium or webkit`);
+const browser = WEBKIT ? await webkit.launch() : await chromium.launch({ executablePath: process.env.CHROME || undefined });
+console.log(`ui-check in ${WEBKIT ? 'WebKit' : 'Chromium'} ${browser.version()}`);
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const part = name => !ONLY || ONLY.includes(name);
 
@@ -67,6 +71,26 @@ function stateWith(dates = [], extra = {}) {
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 const IPAD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
 
+// WebKit lets Playwright's screenshot put an inline <style> into the page, which the page's CSP
+// refuses: a console error and a "csp" entry in the page's error log, the test's own doing. shot()
+// marks the page's time around each screenshot; those refusals are dropped there, and only there.
+const SHOT_CSP = /^Refused to apply a stylesheet because/;
+async function shot(page, opts) {
+	if (!WEBKIT) return page.screenshot(opts);
+	const w = { from: await page.evaluate(() => Date.now()), to: Infinity };
+	(page.shots ||= []).push(w);
+	page.shooting = true;
+	try {
+		await page.screenshot(opts);
+		await page.waitForTimeout(100);
+	} finally {
+		page.shooting = false;
+		w.to = await page.evaluate(() => Date.now());
+	}
+}
+/** the page's error log without the refusals shot() caused */
+const ownErrors = (page, log) => log.filter(e => !(e.source === 'csp' && /^style-src(-elem)? blocked inline/.test(e.message) && (page.shots || []).some(w => e.at >= w.from && e.at <= w.to)));
+
 /**
  * A fresh browser on the page.
  * @param {object} o ctx: context options; time; state: stored state (set once, not on reloads);
@@ -81,6 +105,7 @@ async function open(o = {}) {
 	page.on('requestfailed', r => missing.push(r.url()));
 	page.on('console', m => {
 		if (m.type() !== 'error') return;
+		if (page.shooting && SHOT_CSP.test(m.text())) return;
 		// the site's optional settings (local/config.json) are absent unless a site sets them; the
 		// page's look at the server's sw.js fails where a test takes the server away or goes offline
 		// (the page goes on without the answer)
@@ -211,17 +236,17 @@ if (part('looks')) for (const [w, h] of [[390, 844], [820, 1180], [1180, 820]]) 
 		const s = Math.max(1, root / 17);
 		check(Math.abs(f.rootPx - root) < 0.5 && Math.abs(f.fs - 34 * Math.min(1.35, s)) < 0.1 && Math.abs(f.cr - 34 * Math.min(1.15, s)) < 0.1, `${tag}: letters grow to 1.35, circles to 1.15`, `font ${f.fs}, r ${f.cr}`);
 		check(f.bg === TOKENS[scheme].bg && f.accent === TOKENS[scheme].accent && f.lockMeta, `${tag}: Bernstein's tokens, darkreader-lock`);
-		if (shoot) await page.screenshot({ path: `${SHOTS}/play-start-${w}-${scheme}-${sz}.png` });
+		if (shoot) await shot(page, { path: `${SHOTS}/play-start-${w}-${scheme}-${sz}.png` });
 		await page.click('#pausecard');
 		check(await vis(page, '#board') && !(await vis(page, '#pausecard')), `${tag}: "Start" uncovers the board`);
-		if (shoot) await page.screenshot({ path: `${SHOTS}/play-${w}-${scheme}-${sz}.png` });
+		if (shoot) await shot(page, { path: `${SHOTS}/play-${w}-${scheme}-${sz}.png` });
 		for (const sh of ['settings', 'archive', 'help']) {
 			await page.click(`.hdr [data-open="${sh}"], .gbar [data-open="${sh}"]`);
 			await page.waitForTimeout(60);
 			const b = await page.evaluate(() => { const e = document.querySelector('.sheet'); const r = e.getBoundingClientRect(); return { r: r.right, sw: e.scrollWidth, cw: e.clientWidth }; });
 			const inner = overlap(await boxes(page, '.sheet .top > *, .sheet .two > *'));
 			check(b.r <= w + 0.5 && b.sw <= b.cw && !inner, `${tag}: sheet ${sh} fits`, inner);
-			if (shoot && root !== 23) await page.screenshot({ path: `${SHOTS}/sheet-${sh}-${w}-${scheme}-${sz}.png` });
+			if (shoot && root !== 23) await shot(page, { path: `${SHOTS}/sheet-${sh}-${w}-${scheme}-${sz}.png` });
 			await page.click('[data-close]');
 		}
 		await ctx.close();
@@ -232,10 +257,10 @@ if (part('looks')) for (const [w, h] of [[390, 844], [820, 1180], [1180, 820]]) 
 		check(await view(page) === 'end', `${tag}: a solved day opens on its end screen`);
 		const tiles = overlap(await boxes(page, '#eTiles .st, #end > .btns .btn'));
 		check(!tiles && (await sideways(page)) <= 0, `${tag}: end screen fits`, tiles);
-		if (shoot) await page.screenshot({ path: `${SHOTS}/end-${w}-${scheme}-${sz}.png`, fullPage: true });
+		if (shoot) await shot(page, { path: `${SHOTS}/end-${w}-${scheme}-${sz}.png`, fullPage: true });
 		await page.click('#bDetails');
 		check(!(await page.evaluate(() => document.getElementById('eDet').hidden)) && (await sideways(page)) <= 0 && !overlap(await boxes(page, '#eStats .st')), `${tag}: Details open and fit`);
-		if (shoot && root !== 23) await page.screenshot({ path: `${SHOTS}/end-details-${w}-${scheme}-${sz}.png`, fullPage: true });
+		if (shoot && root !== 23) await shot(page, { path: `${SHOTS}/end-details-${w}-${scheme}-${sz}.png`, fullPage: true });
 		check(!errors.length, `${tag}: end screen without errors`, errors.join(' | '));
 		await ctx.close();
 	}
@@ -243,13 +268,13 @@ if (part('looks')) for (const [w, h] of [[390, 844], [820, 1180], [1180, 820]]) 
 	{
 		const { ctx, page, errors } = await open({ ctx: { ...ctxo, userAgent: phone ? IPHONE : undefined }, root });
 		check(await view(page) === 'intro' && (await sideways(page)) <= 0, `${tag}: first run fits`);
-		if (shoot && root !== 23) await page.screenshot({ path: `${SHOTS}/intro1-${w}-${scheme}-${sz}.png`, fullPage: true });
+		if (shoot && root !== 23) await shot(page, { path: `${SHOTS}/intro1-${w}-${scheme}-${sz}.png`, fullPage: true });
 		if (phone) await page.click('[data-intro="play"]');
 		const g = await box(page, '.guide'), bd = await box(page, '#tBoard'), lf = await box(page, '#tLeft');
 		check(g && bd && lf && g.b <= bd.y + 0.5 && bd.b <= lf.y + 0.5 && (root > 17 || lf.b <= h), `${tag}: example: guide, board, "Noch …" stacked${root === 17 ? ', on one screen' : ''}`);
 		const hk = await boxes(page, '.hdr > button, .name > *');
 		check(!overlap(hk) && Math.max(...hk.map(b => b.r)) <= w + 0.5, `${tag}: example: header with "Überspringen" fits`, overlap(hk));
-		if (shoot && root !== 23) await page.screenshot({ path: `${SHOTS}/intro2-${w}-${scheme}-${sz}.png`, fullPage: true });
+		if (shoot && root !== 23) await shot(page, { path: `${SHOTS}/intro2-${w}-${scheme}-${sz}.png`, fullPage: true });
 		check(!errors.length, `${tag}: first run without errors`, errors.join(' | '));
 		await ctx.close();
 	}
@@ -341,7 +366,7 @@ if (part('play')) {
 	await page.click('#eView [data-v="time"]');
 	check(await page.evaluate(() => document.querySelectorAll('.tlrow').length) === words.length, 'end: the timeline toggle');
 	check(!(await page.evaluate(() => !!document.querySelector('tr[data-w], tr.flag'))) && !(await page.evaluate(() => document.body.textContent.includes('kein Ziel'))), 'end: no "kein Ziel"');
-	await page.screenshot({ path: `${SHOTS}/end-played-390.png`, fullPage: true });
+	await shot(page, { path: `${SHOTS}/end-played-390.png`, fullPage: true });
 	await page.click('#eView [data-v="table"]');
 	await page.reload();
 	await ready(page);
@@ -383,7 +408,7 @@ if (part('play')) {
 	check(await vis(page, '#end') && (await txt(page, '#eTime')) === 'Gelöst!' && (await txt(page, '#eTitle')) === '', 'settings: hidden time: "Gelöst!" instead of the time');
 	check((await page.$$eval('#eWords th', t => t.length)) === 2 && !(await vis(page, '#eCmp')), 'settings: hidden time: Details without times');
 	check(await shares(page, 'ok') === `wortnetz ${shortDay('2026-11-26')}: gelöst, ohne Tipp\n${'\u{1F7E9}'.repeat(Object.keys(st.targets).length)}\n${BASE}`, 'settings: hidden time: Teilen says "gelöst", no time');
-	await page.screenshot({ path: `${SHOTS}/end-hidden-390.png`, fullPage: true });
+	await shot(page, { path: `${SHOTS}/end-hidden-390.png`, fullPage: true });
 	await page.click('.hdr [data-open="settings"]');
 	const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="export"]')]);
 	check(dl.suggestedFilename() === 'mein-netz-2026-11-27.json', 'backup: export from Settings with the set file name', dl.suggestedFilename());
@@ -398,7 +423,8 @@ if (part('play')) {
 	check(rep.games.length >= 3 && rep.rejected.length === 1 && rep.rejected[0].w === nnWord && !('claims' in rep) && !('strikes' in rep), 'report: the rejected word, no claims or strikes', JSON.stringify(rep.rejected));
 	check(rep.settings.hideTime === true && !('vibration' in rep.settings) && rep.settings.details === true && rep.build.version === VERSION && !('haptics' in rep.env) && rep.intro === INTRO, 'report: settings, version, first run; no vibration');
 	// the one error logged is the share sheet that "end: Teilen" made fail on purpose
-	check(rep.errors.length === 1 && rep.errors[0].source === 'share', 'report: no errors logged but the failed share sheet', JSON.stringify(rep.errors));
+	const repErrors = ownErrors(page, rep.errors);
+	check(repErrors.length === 1 && repErrors[0].source === 'share', 'report: no errors logged but the failed share sheet', JSON.stringify(repErrors));
 	await page.click('[data-close]');
 	check(!errors.length, 'play: no errors in the console', errors.join(' | '));
 	await ctx.close();
@@ -407,7 +433,8 @@ if (part('play')) {
 // ---------- word explanations: the sheet in play, the card after the solve ----------
 const glossOf = page => page.evaluate(() => window.__wortnetz.gloss());
 const glossDone = page => page.waitForFunction(() => { const g = window.__wortnetz.gloss(); return g.files && g.done >= g.files; }, null, { timeout: 8000 }).then(() => true, () => false);
-const userSelect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); return e ? getComputedStyle(e).userSelect : ''; }, sel);
+// WebKit applies only -webkit-user-select (its userSelect stays "auto"); the page sets both
+const userSelect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return ''; const c = getComputedStyle(e); return c.webkitUserSelect || c.userSelect; }, sel);
 /** a game of today with its first (shortest) word found; route: Playwright routes for the gloss files */
 async function glossGame(o = {}) {
 	const r = await open({ ctx: { colorScheme: o.scheme || 'light', isMobile: true, hasTouch: true, ...(o.viewport && { viewport: o.viewport }) }, state: stateWith(), init: TOUCH, route: o.route });
@@ -423,14 +450,17 @@ if (part('gloss')) {
 	check(await glossDone(page), 'gloss: the files come', JSON.stringify(await glossOf(page)));
 	const order = reqs.map(u => (/\/puzzles\/batch-/.test(u) ? 'b' : /\/puzzles\/gloss-/.test(u) ? 'g' : '')).join('');
 	check(/^[^g]*b[^g]*g/.test(order) && order.lastIndexOf('b') < order.indexOf('g'), 'gloss: asked for only after every batch, so the first board never waits for them', order.replace(/(.)\1+/g, '$1…'));
-	const t0 = await txt(page, '#ctime');
 	await page.click(`#chips [data-gloss="${w1}"]`);
 	check(await vis(page, '#sheet .gloss') && (await txt(page, '#sheetTitle')) === w1 && (await W(page)).pausedBy === 'menu', `gloss: in play a tap on ${w1} opens the sheet, the clock paused`);
+	// the game's clock as it stood when the sheet paused it; the page's time runs on in real time,
+	// so a second may tick over between the close and the look: 1 s allowed, the 20 s not
+	const t0 = await txt(page, '#ctime');
+	const secs = t => t.split(':').reduce((a, x) => a * 60 + Number(x), 0);
 	check((await page.$$eval('#sheet .gloss li', l => l.length)) > 0 && (await txt(page, '#sheet .gloss .src')).startsWith('Aus Wiktionary: ') && (await txt(page, '#sheet .src')).includes('CC BY-SA 4.0'), 'gloss: meanings and the source line');
 	check(await userSelect(page, '#sheet .gloss li') === 'text', 'gloss: the explanation is selectable');
 	await page.clock.runFor(20000);
 	await page.click('[data-close]');
-	check(!(await W(page)).pausedBy && (await txt(page, '#ctime')) === t0, 'gloss: closed, the game goes on; the open time didn\'t count', `${t0} -> ${await txt(page, '#ctime')}`);
+	check(!(await W(page)).pausedBy && secs(await txt(page, '#ctime')) - secs(t0) <= 1, 'gloss: closed, the game goes on; the open time didn\'t count', `${t0} -> ${await txt(page, '#ctime')}`);
 	check(await userSelect(page, '#chips .chip') === 'none', 'gloss: chips stay not selectable');
 	const hit = await page.$eval('#chips .chip', e => { const b = e.getBoundingClientRect(), a = getComputedStyle(e, '::after'); return b.height + parseFloat(a.top) * -1 + parseFloat(a.bottom) * -1; });
 	check(hit >= 36, 'gloss: a chip\'s hit area is at least 36 px high', hit.toFixed(1));
@@ -462,14 +492,14 @@ if (part('gloss')) {
 		await o.page.click(`#chips [data-gloss="${o.w1}"]`);
 		const sh = await box(o.page, '#sheet');
 		check(sh && sh.b <= (width > 800 ? 900 : 874) + 0.5 && sh.x >= -0.5 && await sideways(o.page) <= 0, `gloss looks: the sheet fits, ${width} ${scheme}`);
-		await o.page.screenshot({ path: `${SHOTS}/gloss-sheet-${width}-${scheme}.png` });
+		await shot(o.page, { path: `${SHOTS}/gloss-sheet-${width}-${scheme}.png` });
 		await o.page.click('[data-close]');
 		for (const [w, t] of o.words) if (!(await W(o.page)).found.includes(w) && !(await W(o.page)).solved) await drag(o.page, t.paths[0]);
 		await o.page.waitForTimeout(1100);
 		await o.page.click(`#eFound [data-gloss="${o.w1}"]`);
 		const c = await box(o.page, '.gcard'), f = await box(o.page, '#eFound'), nx = await box(o.page, '#eFound ~ :not(.gcard):not([hidden])');
 		check(c && f && c.y >= f.b - 0.5 && (!nx || nx.y >= c.b - 0.5) && await sideways(o.page) <= 0, `gloss looks: the card sits under the chips, overlapping nothing, ${width} ${scheme}`);
-		await o.page.screenshot({ path: `${SHOTS}/gloss-card-${width}-${scheme}.png`, fullPage: true });
+		await shot(o.page, { path: `${SHOTS}/gloss-card-${width}-${scheme}.png`, fullPage: true });
 		check(!o.errors.length, `gloss looks: no errors, ${width} ${scheme}`, o.errors.join(' | '));
 		await o.ctx.close();
 	}
@@ -565,7 +595,7 @@ if (process.env.BACKUP) {
 	if (await view(page) === 'end') {
 		const tiles = await page.$$eval('#eTiles .v', v => v.map(x => x.textContent));
 		check(tiles[2] === String(streak(s.onTime, day)), `real backup: streak ${streak(s.onTime, day)} on ${day}`, tiles.join(','));
-		await page.screenshot({ path: `${SHOTS}/real-backup-end.png`, fullPage: true });
+		await shot(page, { path: `${SHOTS}/real-backup-end.png`, fullPage: true });
 	} else {
 		// a whole real game on a new board, on top of the imported solves: drag, tap, hint,
 		// rotate, pause, an Extrawort; the streak goes on; the debug report without errors
@@ -587,7 +617,7 @@ if (process.env.BACKUP) {
 		check(await view(page) === 'end' && st.solved && (!bp || st.bonus.includes(bp.w)) && tiles[2] === String(streakNow), `real backup: a whole game on ${day} played through, streak ${streakNow}`, tiles.join(','));
 		const f = rec.factorNow(await page.evaluate(() => window.__wortnetz.state()));
 		check(f.n === Math.min(10, rec.factorNow(want).n + 1), 'real backup: the factor takes the new solve', JSON.stringify(f));
-		await page.screenshot({ path: `${SHOTS}/real-game-end.png`, fullPage: true });
+		await shot(page, { path: `${SHOTS}/real-game-end.png`, fullPage: true });
 		await page.click('.hdr [data-open="settings"]');
 		const [dr] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="debug"]')]);
 		const rf = `${SHOTS}/real-${dr.suggestedFilename()}`;
@@ -618,11 +648,11 @@ if (part('intro')) {
 		check((await page.evaluate(() => window.__wortnetz.intro().game().bonus)).includes('ORTE') && (await txt(page, '.guide')).includes('Extrawort'), 'first run: ORTE: an Extrawort');
 		await drag(page, E.ORTEN, true);
 		check((await txt(page, '.guide')).includes('schräge Linie ist weg'), 'first run: ORTEN: the slanted line goes');
-		await page.screenshot({ path: `${SHOTS}/intro-playing-390.png` });
+		await shot(page, { path: `${SHOTS}/intro-playing-390.png` });
 		await drag(page, E.WORTNETZ, true);
 		await page.waitForTimeout(1400);
 		check((await txt(page, '#intro')).includes('Geschafft!') && await vis(page, '[data-intro="done"]'), 'first run: solved: "Geschafft!" and the tips');
-		await page.screenshot({ path: `${SHOTS}/intro-done-390.png`, fullPage: true });
+		await shot(page, { path: `${SHOTS}/intro-done-390.png`, fullPage: true });
 		await page.click('[data-intro="done"]');
 		check(await view(page) === 'play' && (await W(page)).date === TODAY && (await vis(page, '.hdr [data-open="settings"]')), 'first run: "Zum heutigen Rätsel" opens today\'s puzzle');
 		check(!!(await page.evaluate(() => window.__wortnetz.state().intro)), 'first run: done, remembered');
@@ -680,11 +710,11 @@ if (part('runout')) {
 	check(await vis(o.page, '#eSoon') && (await txt(o.page, '#eSoon')) === `Neue Rätsel kommen bald. Die jetzigen reichen bis zum ${+LAST.slice(8)}.${+LAST.slice(5, 7)}.${LAST.slice(0, 4)}.`, `run-out: ${soon}, 30 days before: the quiet line on the end screen`, await txt(o.page, '#eSoon'));
 	await o.page.click('#end [data-open="archive"]');
 	check((await txt(o.page, '.sheet')).includes('Neue Rätsel kommen bald'), 'run-out: … and in the archive');
-	await o.page.screenshot({ path: `${SHOTS}/runout-soon-390.png`, fullPage: true });
+	await shot(o.page, { path: `${SHOTS}/runout-soon-390.png`, fullPage: true });
 	await o.ctx.close();
 	o = await open({ time: at(after), state: stateWith() });
 	check(await view(o.page) === 'over' && (await txt(o.page, '#over')).includes('Alle Rätsel gespielt'), `run-out: ${after}, after the last day: the message instead of the board`);
-	await o.page.screenshot({ path: `${SHOTS}/runout-over-390.png` });
+	await shot(o.page, { path: `${SHOTS}/runout-over-390.png` });
 	await o.page.click('#over [data-open="archive"]');
 	const days = await o.page.$$eval('.day', b => b.map(x => x.dataset.day));
 	check(days[0] === LAST && days.length === DAYS.size, 'run-out: the archive still opens, every day in it', `${days.length}`);
@@ -796,7 +826,7 @@ if (part('offline')) {
 	for (const [, t] of words.slice(1)) if (!(await W(page)).solved) await drag(page, t.paths[0]);
 	await page.waitForTimeout(1200);
 	check(await view(page) === 'end' && await vis(page, '#toast [data-act="toast"]') && (await txt(page, '#toast')).includes('Neue Version da.') && (await txt(page, '#toast')).includes('Neu laden'), 'update: the game solved, the toast "Neue Version da." with "Neu laden"');
-	await page.screenshot({ path: `${SHOTS}/update-toast-390.png` });
+	await shot(page, { path: `${SHOTS}/update-toast-390.png` });
 	await Promise.all([page.waitForEvent('load'), page.click('#toast [data-act="toast"]')]);
 	await ready(page);
 	check((await txt(page, '#toast')).includes('Neue Version geladen.'), '"Neu laden": then the toast "Neue Version geladen."', await txt(page, '#toast'));
@@ -852,7 +882,7 @@ if (part('offline')) {
 		await page.click('[data-act="update"]');
 		check(await said('Das ist die neueste Version.'), 'load new: nothing newer: "Das ist die neueste Version."', await txt(page, '#sUpd'));
 		await page.evaluate(() => { document.getElementById('toast').hidden = true; });
-		await page.screenshot({ path: `${SHOTS}/update-button-390.png` });
+		await shot(page, { path: `${SHOTS}/update-button-390.png` });
 		// the server doesn't answer with a worker (Chromium's offline mode doesn't reach the
 		// worker's update fetch; a missing sw.js fails it the same way)
 		ROOT = join(BUILDS, 'gone');
