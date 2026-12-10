@@ -34,6 +34,11 @@ const part = name => !ONLY || ONLY.includes(name);
 // ---------- a static server: /wortnetz/ from a folder that can change ----------
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 let ROOT = REPO;
+// Safari's look for a new release compared its cached copy of sw.js. With STALE, the browser's own
+// fetch of a worker script (the header Service-Worker: script) gets what that URL got last time, as
+// from a cache that never asks the server; the page's fetch of sw.js, without the header, the real one.
+let STALE = false;
+const scripts = new Map();
 const server = createServer((req, res) => {
 	const u = new URL(req.url, 'http://x');
 	if (!u.pathname.startsWith('/wortnetz/')) { res.writeHead(404); res.end(); return; }
@@ -42,9 +47,13 @@ const server = createServer((req, res) => {
 	f = normalize(f);
 	if (f.startsWith('..') || /(^|\/)\./.test(f) || /^(tests|tools|gen|node_modules)(\/|$)/.test(f)) { res.writeHead(404); res.end(); return; }
 	const p = join(ROOT, f);
+	const script = req.headers['service-worker'] === 'script';
+	if (script && STALE && scripts.has(req.url)) { res.writeHead(200, { 'Content-Type': TYPES['.js'] }); res.end(scripts.get(req.url)); return; }
 	if (!existsSync(p) || !statSync(p).isFile()) { res.writeHead(404); res.end(); return; }
+	const body = readFileSync(p);
+	if (script) scripts.set(req.url, body);
 	res.writeHead(200, { 'Content-Type': TYPES[extname(p)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-	res.end(readFileSync(p));
+	res.end(body);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/wortnetz/`;
@@ -739,7 +748,14 @@ const swReady = page => page.waitForFunction(() => navigator.serviceWorker.contr
 const css = page => page.evaluate(() => fetch('app.css').then(r => r.text()).then(t => (t.match(/build (\w+)/) || [])[1]));
 const cacheNames = page => page.evaluate(() => caches.keys());
 const versionLine = async page => { await page.click('.hdr [data-open="help"]'); const v = await txt(page, '#sheet .ver'); await page.click('[data-close]'); return v; };
-const waiting = page => page.waitForFunction(() => navigator.serviceWorker.getRegistration().then(r => !!(r && r.waiting)), null, { timeout: 15000, polling: 200 }).then(() => true, () => false);
+/** a release waits (polled from here: waitForFunction takes a returned promise for a yes), its
+ * script URL ending in end when given */
+async function waiting(page, end = '') {
+	for (const until = Date.now() + 15000; Date.now() < until; await page.waitForTimeout(200)) {
+		if (await page.evaluate(e => navigator.serviceWorker.getRegistration().then(r => !!(r && r.waiting && r.waiting.scriptURL.endsWith(e))), end)) return true;
+	}
+	return false;
+}
 const askUpdate = page => page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r.update()));
 // ---------- what storage holds or refuses: a stored game that can't go on, a save refused ----------
 if (part('storage')) {
@@ -894,14 +910,18 @@ if (part('offline')) {
 		ROOT = join(BUILDS, 'gone');
 		await page.click('[data-act="update"]');
 		check(await said('Keine Verbindung. Später noch einmal.'), 'load new: no answer from the server: "Keine Verbindung."', await txt(page, '#sUpd'));
-		// the browser reports nothing new while the server has a new release (Safari on iOS did):
-		// not "the newest" but "lädt nicht", logged; a new release reported a moment late: waited for
+		// the browser compares its old copy of sw.js while the server has a new release (Safari did),
+		// and a register() under a new URL brings nothing either: not "the newest" but "lädt nicht"
 		ROOT = build('fffffff');
-		await page.evaluate(() => { const P = ServiceWorkerRegistration.prototype; P.realUpdate = P.update; P.update = async function () { return this; }; });
+		STALE = true;
+		await page.evaluate(() => { const C = ServiceWorkerContainer.prototype; C.realRegister = C.register; C.register = function () { return this.getRegistration(); }; });
 		await page.click('[data-act="update"]');
 		check(await said('Die neue Version lädt nicht. Später noch einmal.'), 'load new: the server has a new release, the browser installs nothing: "lädt nicht", never "neueste"', await txt(page, '#sUpd'));
 		check((await page.evaluate(() => localStorage.getItem('wortnetz.errors') || '')).includes('the server has fffffff, the browser installs nothing'), 'load new: … and the error log says so');
-		await page.evaluate(() => { const P = ServiceWorkerRegistration.prototype; P.update = function () { setTimeout(() => P.realUpdate.call(this), 500); return Promise.resolve(this); }; });
+		// a new release reported a moment late: waited for, no nudge
+		STALE = false;
+		await page.evaluate(() => { ServiceWorkerContainer.prototype.register = ServiceWorkerContainer.prototype.realRegister; });
+		await page.evaluate(() => { const P = ServiceWorkerRegistration.prototype; P.realUpdate = P.update; P.update = function () { setTimeout(() => P.realUpdate.call(this), 500); return Promise.resolve(this); }; });
 		const loaded = await Promise.all([page.waitForEvent('load', { timeout: 45000 }), page.click('[data-act="update"]')]).then(() => true, () => false);
 		check(loaded, 'load new: a new release during a game, reported late by the browser: the page reloads');
 		await ready(page);
@@ -910,17 +930,42 @@ if (part('offline')) {
 		check(await view(page) === 'play' && after.startedAt === before.startedAt && JSON.stringify(after.found) === JSON.stringify(before.found) && !after.solved, 'load new: … the game goes on with its words and start', JSON.stringify({ b: before.found, a: after.found }));
 		check((await txt(page, '#toast')).includes('Neue Version geladen.'), 'load new: … and says "Neue Version geladen."', await txt(page, '#toast'));
 		check(JSON.stringify(await cacheNames(page)) === '["wortnetz-fffffff"]', 'load new: the old release\'s cache is gone', JSON.stringify(await cacheNames(page)));
+		const script = () => page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => { const w = r.installing || r.waiting || r.active; return w && w.scriptURL.replace(/^.*\//, ''); }));
+		check(await script() === 'sw.js', 'load new: … its worker still sw.js (no nudge when the release comes)', await script());
+		// Safari's case: the browser's look never finds the new release; the nudge (sw.js?r=<release>)
+		// does
+		STALE = true;
+		ROOT = build('1111111');
+		await page.click('.hdr [data-open="settings"]');
+		const nudged = await Promise.all([page.waitForEvent('load', { timeout: 45000 }), page.click('[data-act="update"]')]).then(() => true, () => false);
+		check(nudged, 'load new: the browser\'s update() finds nothing, the server has a new release: the page reloads');
+		await ready(page);
+		check(await css(page) === '1111111' && await script() === 'sw.js?r=1111111', 'load new: … into the new release, its worker registered as sw.js?r=1111111', `${await css(page)} ${await script()}`);
+		check(JSON.stringify(await cacheNames(page)) === '["wortnetz-1111111"]', 'load new: … the old release\'s cache gone', JSON.stringify(await cacheNames(page)));
+		// the next start registers the URL it has: nothing installs again
+		await page.reload();
+		await ready(page);
+		await page.waitForTimeout(6000);
+		check(await css(page) === '1111111' && await script() === 'sw.js?r=1111111' && !(await page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => !!(r.installing || r.waiting)))), 'load new: the next start installs nothing anew', `${await script()}`);
 		await page.click('.hdr [data-open="settings"]');
 		const [dr] = await Promise.all([page.waitForEvent('download'), page.click('.sheet [data-act="debug"]')]);
 		await dr.saveAs(`${SHOTS}/update-report.json`);
 		const u = JSON.parse(readFileSync(`${SHOTS}/update-report.json`, 'utf8')).update;
 		// WebKit's page sometimes never sees the last step after a takeover reload (the worker itself
 		// says activated); the page's code doesn't depend on it, the report shows what the page sees
-		check(u && u.page === 'fffffff' && u.server === 'fffffff' && JSON.stringify(u.releases) === '["wortnetz-fffffff"]' && (/active activated/.test(u.workers) || (WEBKIT && /active activating/.test(u.workers))) && u.trace.some(t => t.includes('registered')) && u.trace.some(t => t.includes('check: server fffffff')), 'load new: the debug report names the page\'s release, the server\'s, the workers, the caches, what was seen (the look at every start too)', JSON.stringify(u));
+		check(u && u.page === '1111111' && u.server === '1111111' && u.script.endsWith('/sw.js?r=1111111') && JSON.stringify(u.releases) === '["wortnetz-1111111"]' && (/active activated/.test(u.workers) || (WEBKIT && /active activating/.test(u.workers))) && u.trace.some(t => t.includes('registered')) && u.trace.some(t => t.includes('check: server 1111111')), 'load new: the debug report names the page\'s release, the server\'s, the workers and their script, the caches, what was seen (the look at every start too)', JSON.stringify(u));
+		await page.click('[data-close]');
+		// at a start, the same: the page's look finds the server newer, the browser's nothing; the
+		// nudge's release waits for the toast or the next start (Home Screen apps never press the button)
+		ROOT = build('2222222');
+		await page.reload();
+		await ready(page);
+		check(await waiting(page, 'sw.js?r=2222222'), 'start: the browser\'s update() finds nothing, the server is newer: the nudge installs it', await script());
 		check(!errors.length, 'load new: no errors in the console', errors.join(' | '));
 		await ctx.close();
 	}
 	ROOT = REPO;
+	STALE = false;
 }
 
 // ---------- the Berlin date at midnight; before the first day ----------

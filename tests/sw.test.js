@@ -63,7 +63,9 @@ test('one cache per release: the commit from git archive, our prefix only', () =
 });
 
 test('the page registers it with the policy\'s blessing (worker-src falls back to script-src \'self\')', () => {
-	assert.match(read('src/ui/update.js'), /register\('sw\.js'/);
+	const upd = read('src/ui/update.js');
+	assert.match(upd, /return 'sw\.js';/, 'sw.js next to the page, scope its folder');
+	assert.match(upd, /register\(`sw\.js\?r=\$\{server\}`/, 'the nudge: the same file, a URL the browser has no old copy of');
 	const csp = read('index.html').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 	assert.match(csp, /script-src 'self'/);
 	assert.doesNotMatch(csp, /worker-src|child-src/);

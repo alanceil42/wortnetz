@@ -10,6 +10,10 @@ that are not released yet collect under "Unreleased".
 - After an update, Safari's engine could run the old version's code under the new version's page,
   and kept doing so at every reload until the app was closed. The page no longer preloads its
   modules, which is what left the old code behind.
+- Safari could still miss a new version: even right after the page had fetched the new service
+  worker, it compared an old copy and found nothing new, until its cache was emptied. When the
+  server has a newer version and Safari installs nothing, the page now registers the service
+  worker under a new address, which Safari has no old copy of, and the new version loads.
 - Offline, every start wrote an error to the error log (the look for a new version found no
   server). The page now just goes on without the answer, as intended.
 

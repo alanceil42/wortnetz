@@ -85,7 +85,7 @@ export function startUpdates(o) {
 	// at once (Chromium may report it only after takeWaiting looked)
 	let starting = true;
 	addEventListener('pointerdown', () => { starting = false; }, { capture: true, once: true });
-	sw.register('sw.js', { updateViaCache: 'none' }).then(r => {
+	scriptUrl().then(url => sw.register(url, { updateViaCache: 'none' })).then(r => {
 		reg = r;
 		note(`registered: ${workers()}`);
 		const watch = w => {
@@ -122,13 +122,51 @@ export function startUpdates(o) {
 	document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }
 
+/**
+ * The script URL of the newest worker: register() with any other URL would install the same
+ * release anew. sw.js the first time, sw.js?r=<release> after a nudge (below).
+ */
+async function scriptUrl() {
+	try {
+		const r = await sw.getRegistration();
+		const w = r && (r.installing || r.waiting || r.active);
+		if (w) return w.scriptURL;
+	} catch { /* none yet */ }
+	return 'sw.js';
+}
+
+/** a new release the browser installs, or null after ms */
+const found = (ms = NEW_WAIT) => soon(() => reg.installing || reg.waiting, ms);
+
+/**
+ * The server has a newer release, and the browser's update() still installs nothing: Safari kept
+ * comparing an old copy of sw.js, even right after the page fetched the new one. A script URL it
+ * has never seen has no old copy: registering sw.js?r=<release> makes it fetch and install that.
+ * @returns {Promise<ServiceWorker|null>} the new release, or null when it doesn't come either
+ */
+async function nudge(server) {
+	try {
+		reg = await sw.register(`sw.js?r=${server}`, { updateViaCache: 'none' });
+	} catch (err) {
+		note(`register sw.js?r=${server} failed: ${err && err.message}`);
+		return null;
+	}
+	note(`registered sw.js?r=${server}: ${workers()}`);
+	return found();
+}
+const newer = (page, server) => !!(page && server && server !== page);
+
 /** ask the server for a new sw.js, at most once a minute */
 export function check() {
 	if (!reg || Date.now() - lastCheck < 60000) return;
 	lastCheck = Date.now();
-	serverRelease()
-		.then(server => { note(`check: server ${server}`); return reg.update(); })
-		.then(() => note(`check: ${workers()}`), err => note(`check failed: ${err && err.message}`));
+	(async () => {
+		const server = await serverRelease();
+		note(`check: server ${server}`);
+		await reg.update();
+		note(`check: ${workers()}`);
+		if (newer(buildInfo().commit, server) && !(await found())) await nudge(server);
+	})().catch(err => note(`check failed: ${err && err.message}`));
 }
 
 /** "Neu laden": the waiting release takes over, the page reloads; force: also during a game */
@@ -163,9 +201,10 @@ export async function loadNew(step, save) {
 	if (!w) {
 		// the browser says nothing is new: "the newest" only when the server says so too; a new
 		// release the browser reports a moment late is waited for
-		if (!page || !server || server === page) return 'none';
-		w = await soon(() => reg.installing || reg.waiting, NEW_WAIT);
+		if (!newer(page, server)) return 'none';
+		w = await found();
 		note(`after ${NEW_WAIT / 1000} s: ${workers()}`);
+		if (!w) w = await nudge(server);
 		if (!w) { log(`Neue Version laden: the server has ${server}, the browser installs nothing (${workers()})`); return 'failed'; }
 	}
 	if (w.state !== 'installed') {
@@ -202,12 +241,13 @@ function skip(w, tries = 0) {
 	setTimeout(() => { if (w.state === 'installed' && tries < 10) skip(w, tries + 1); }, 500);
 }
 
-/** for the debug report: the release of the page and the server's, the workers, the releases
- * kept, and what the update code saw */
+/** for the debug report: the release of the page and the server's, the workers and their script,
+ * the releases kept, and what the update code saw */
 export async function swReport() {
 	let releases = null;
 	try { releases = (await caches.keys()).filter(k => k.startsWith('wortnetz-')); } catch { /* no caches */ }
-	return { page: buildInfo().commit, server: await serverRelease(), workers: workers(), releases, trace: [...trace] };
+	const w = reg && (reg.active || reg.waiting || reg.installing), u = w && new URL(w.scriptURL);
+	return { page: buildInfo().commit, server: await serverRelease(), workers: workers(), script: u ? u.pathname + u.search : null, releases, trace: [...trace] };
 }
 
 /** for the debug report and the error log */
