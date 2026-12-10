@@ -104,11 +104,16 @@ self.addEventListener('activate', e => {
 // the page says when the waiting release may take over
 self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 
+/** this file's own path: the page fetches it to learn the server's release (src/ui/update.js) */
+const SELF = new URL(self.location.href).pathname;
+
 self.addEventListener('fetch', e => {
 	const req = e.request;
 	if (req.method !== 'GET') return;
 	const url = new URL(req.url);
 	if (url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
+	// straight to the network: it is never in the cache, and offline the page simply gets no answer
+	if (url.pathname === SELF) return;
 	e.respondWith(answer(req, url, e));
 });
 

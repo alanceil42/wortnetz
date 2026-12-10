@@ -28,9 +28,14 @@ test('the list names every module the page imports, and nothing that isn\'t ther
 	assert.deepEqual(js.sort(), mods, 'no module listed that the page doesn\'t load');
 });
 
-test('index.html preloads exactly the modules the page imports, so they load at once', () => {
-	const pre = [...read('index.html').matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map(m => m[1]).sort();
-	assert.deepEqual(pre, [...imports('src/ui/app.js')].sort());
+test('index.html preloads no module: WebKit keeps the preloaded modules of a page the worker served, and the next release\'s page then runs the old ones', () => {
+	assert.doesNotMatch(read('index.html'), /modulepreload/);
+});
+
+test('the worker leaves sw.js to the network: the page\'s look at the server\'s release, offline, is no worker error', () => {
+	const handler = sw.slice(sw.indexOf("self.addEventListener('fetch'"), sw.indexOf('async function answer'));
+	assert.match(handler, /url\.pathname === SELF\) return;/);
+	assert.match(sw, /const SELF = new URL\(self\.location\.href\)\.pathname;/);
 });
 
 test('the list names every file index.html and the manifest point at', () => {

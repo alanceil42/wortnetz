@@ -7,6 +7,12 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- After an update, Safari's engine could run the old version's code under the new version's page,
+  and kept doing so at every reload until the app was closed. The page no longer preloads its
+  modules, which is what left the old code behind.
+- Offline, every start wrote an error to the error log (the look for a new version found no
+  server). The page now just goes on without the answer, as intended.
+
 ## 0.6 - 2026-12-09
 
 Word explanations, and a button for a new version.

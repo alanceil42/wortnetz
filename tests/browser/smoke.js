@@ -26,6 +26,9 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 let server, base, browser;
 // a release's worker, as git archive makes it, when set: the commit filled in (else "dev")
 let stamp = null;
+// an error in the console; offline the page's look at the server's sw.js gets no answer and goes
+// on without it, as meant (the browser still says so)
+const consoleError = m => m.type() === 'error' && !(/^Failed to load resource/.test(m.text()) && /\/sw\.js$/.test(m.location().url));
 
 before(async () => {
 	server = createServer(async (req, res) => {
@@ -58,7 +61,7 @@ test('first run, a word found, the foot, offline: no errors, no CSP violation, n
 	const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 	const page = await ctx.newPage();
 	const problems = [];
-	page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+	page.on('console', m => { if (consoleError(m)) problems.push(`console: ${m.text()}`); });
 	page.on('pageerror', e => problems.push(`page: ${e.message}`));
 	ctx.on('request', r => { if (!r.url().startsWith(base) && !r.url().startsWith('data:')) problems.push(`request: ${r.url()}`); });
 	await page.addInitScript(() => {
@@ -108,7 +111,7 @@ test("inside another site's frame: no game, no worker, a link to open it on its 
 	const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
 	const page = await ctx.newPage();
 	const problems = [];
-	page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+	page.on('console', m => { if (consoleError(m)) problems.push(`console: ${m.text()}`); });
 	page.on('pageerror', e => problems.push(`page: ${e.message}`));
 	const requests = [];
 	ctx.on('request', r => requests.push(r.url()));
@@ -134,7 +137,7 @@ test("a release's worker: the Impressum link changed on the site reaches an inst
 	const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
 	const page = await ctx.newPage();
 	const problems = [];
-	page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+	page.on('console', m => { if (consoleError(m)) problems.push(`console: ${m.text()}`); });
 	page.on('pageerror', e => problems.push(`page: ${e.message}`));
 	await page.clock.install({ time: new Date('2026-11-26T10:00:00+01:00') });
 	const href = () => page.locator('#imprintFoot').getAttribute('href', { timeout: 2000 }).catch(() => null);
