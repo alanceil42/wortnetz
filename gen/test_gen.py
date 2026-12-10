@@ -220,6 +220,11 @@ class Kopfnuss(unittest.TestCase):
 		for w in rare:
 			self.assertTrue(4 <= len(w) <= 9 and w in gen.NOUNS and w not in gen.TARGET, w)
 			self.assertLess(gen.LEX[w][0], gen.NOUN_FLOOR + 0.3)
+		# kopfnuss-skip.txt: off the pools, though the lexicon's rules would take them
+		self.assertTrue(gen.KN_SKIP)
+		for w in gen.KN_SKIP:
+			self.assertFalse(gen.rare_ok(w), w)
+			self.assertTrue(gen.rare_ok(w, skip=False), w)
 
 	def test_rare_meaning(self):
 		ok = gen.rare_gloss_ok

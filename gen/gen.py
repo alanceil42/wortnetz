@@ -28,7 +28,8 @@
 # 0.6: word explanations: --redo, --rebonus and a new batch end with gloss.py for the batches they
 #   wrote (needs the Wiktionary dump in --data)
 # 0.7: --kopfnuss: a pool of hard extra boards per batch, each with one rare noun whose meaning
-#   the page shows at the end (puzzles/kopfnuss-<start>.json, its explanations inside)
+#   the page shows at the end (puzzles/kopfnuss-<start>.json, its explanations inside);
+#   kopfnuss-skip.txt keeps words out (peoples, nations, followers of a faith)
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -245,7 +246,7 @@ def family(w):
 
 def load(data):
 	"""the lexicon and the word lists; data is the folder with lexicon.tsv and friends"""
-	global DATA, NAMES, STOP, BAD, EXACT, NOUNS, LOWS, ALLOW, LEMMA, PLURAL, TARGET, PRE, POOL, POOL_CUM, SEEDS, THEMES, THEME
+	global DATA, NAMES, STOP, BAD, EXACT, NOUNS, LOWS, ALLOW, KN_SKIP, LEMMA, PLURAL, TARGET, PRE, POOL, POOL_CUM, SEEDS, THEMES, THEME
 	DATA = data
 	for need in ('lexicon.tsv', 'nounstems.txt', 'lowstems.txt', 'nouns.tsv', 'disallow.txt', 'disallow-exact.txt'):
 		if not os.path.exists(os.path.join(data, need)):
@@ -255,6 +256,7 @@ def load(data):
 	BAD = wordfile(os.path.join(data, 'disallow.txt'))       # vulgar or slur: no word, nor any word starting with it
 	EXACT = wordfile(os.path.join(data, 'disallow-exact.txt'))   # the same, this word only (ASSI, not ASSISTENT)
 	ALLOW = wordfile(os.path.join(HERE, 'allow.txt'))   # bonus words the lexicon lacks
+	KN_SKIP = wordfile(os.path.join(HERE, 'kopfnuss-skip.txt'))   # never a Kopfnuss's rare word
 	NOUNS = wordfile(os.path.join(data, 'nounstems.txt'))
 	LOWS = wordfile(os.path.join(data, 'lowstems.txt'))
 	LEMMA, PLURAL, wnames = set(), set(), set()
@@ -790,11 +792,12 @@ KN_TRIES = 2000      # tries per rare word; the first hard board is taken
 KN_LINES = 21        # a Kopfnuss has at least this many lines, and draft3 over HARD_CAP
 
 
-def rare_ok(w):
+def rare_ok(w, skip=True):
 	"""a rare word for a Kopfnuss by the lexicon: a simple noun of 4-9 letters that the frequency
 	list has but under the target floor (NOUN_FLOOR, 4 letters 0.3 more), and nothing that keeps a
-	word off the boards. Its meaning is the other half (rare_gloss_ok)."""
-	if w not in LEX or not 4 <= len(w) <= 9 or w in TARGET: return False
+	word off the boards; not in kopfnuss-skip.txt (skip=False ignores it). Its meaning is the other
+	half (rare_gloss_ok)."""
+	if w not in LEX or not 4 <= len(w) <= 9 or w in TARGET or skip and w in KN_SKIP: return False
 	z = LEX[w][0]
 	return (0 < z < NOUN_FLOOR + (0.3 if len(w) == 4 else 0) and w in NOUNS and form_ok(w)
 		and not bad(w) and w not in STOP and not namelike(w))
@@ -859,11 +862,14 @@ def kopfnuss(a, count):
 	first = 1 + sum(len(p['boards']) for f, p in others if p.get('start', '') < start)
 	if any(p.get('start', '') > start for f, p in others):
 		sys.exit('gen.py --kopfnuss: a later batch has a pool already; its numbers would clash')
-	cand = sorted(w for w in LEX if rare_ok(w) and w not in used)
+	cand = sorted(w for w in LEX if rare_ok(w, skip=False) and w not in used)
 	expl, _ = gloss.build(set(cand), a.data)
 	gloss.apply_fixes(expl, gloss.fixes(os.path.join(HERE, 'gloss-fix.txt')))
 	words = [w for w in cand if rare_gloss_ok(w, expl[w])]
 	random.Random(f"{batch['seed']}-kopfnuss-{start}").shuffle(words)
+	# kopfnuss-skip.txt after the shuffle: a word put on it leaves the other words' order, and
+	# with it their boards, as they were
+	words = [w for w in words if rare_ok(w)]
 	print(f'{len(cand)} rare nouns, {len(words)} with a meaning', flush=True)
 	boards = []
 	for w in words:

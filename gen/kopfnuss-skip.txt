@@ -1,0 +1,7 @@
+# Words never a Kopfnuss's rare word (gen.py --kopfnuss), still words on any board: the members
+# of a people, a nation or a faith teach little as the one word to learn. One per line, # comments.
+BASKE
+GOTE
+SEKTIERER
+SUNNIT
+TAIWANER

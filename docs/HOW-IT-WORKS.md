@@ -52,12 +52,18 @@ later batch replaces an earlier one's days from its start. The archive holds the
 Thirty days before the last day of the last batch, a quiet line says new puzzles are coming;
 after it, the page says so instead of a board, and the archive still plays.
 
+After today's solve the page loads the **Kopfnüsse** (puzzles/kopfnuss-<start>.json, named in the
+batch's index entry; src/core/kopfnuss.js): numbered hard extra boards, the same for everyone, one
+at a time from Nr. 1. An unsolved one resumes from the end screen's card; its hints come back on
+each new day, and the ones used before still count.
+
 ## What is kept (src/core/records.js, src/ui/store.js)
 
 One object in localStorage, under keys that start with "wortnetz.":
 
     solves     the first solve of each puzzle (a replay never replaces it): time, active time,
-               words, hints, the two ratios for the factor
+               words, hints, the two ratios for the factor; a Kopfnuss's has its number and no
+               date, so it counts for "Gelöst" but never for the streak or the factor
     started    when each puzzle was first started ("Gespielt")
     current    a snapshot of each unsolved game, so a reload resumes it (paused); read back,
                it keeps only what fits its board, and one that can't go on is dropped
@@ -119,3 +125,8 @@ gloss.py writes each batch's explanations (puzzles/gloss-<start>.json, named in 
 the German Wiktionary's dump as wiktextract reads it: a word's own entry, else the base forms it
 is listed under; no names, no vulgar meanings, derogatory ones only when nothing else is left.
 gen.py reruns it for a new or changed batch, and check.py fails when the two drift apart.
+
+`gen.py --kopfnuss N` writes a batch's Kopfnuss pool: for each rare word (a simple noun under the
+target floor, its own Wiktionary entry a noun with a meaning, nothing derogatory, not in
+kopfnuss-skip.txt), in an order from the batch's seed, the first board with it placed second that
+is hard (over the cap, 21 lines or more); numbers run on across pools, no rare word twice.
