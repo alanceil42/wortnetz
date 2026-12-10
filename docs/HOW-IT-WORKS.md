@@ -55,7 +55,8 @@ after it, the page says so instead of a board, and the archive still plays.
 After today's solve the page loads the **Kopfnüsse** (puzzles/kopfnuss-<start>.json, named in the
 batch's index entry; src/core/kopfnuss.js): numbered hard extra boards, the same for everyone, one
 at a time from Nr. 1. An unsolved one resumes from the end screen's card; its hints come back on
-each new day, and the ones used before still count.
+each new day, and the ones used before still count. One skip a (Berlin) day passes one by; it
+stays in the archive, playable, and counts for nothing.
 
 ## What is kept (src/core/records.js, src/ui/store.js)
 
@@ -65,12 +66,13 @@ One object in localStorage, under keys that start with "wortnetz.":
                words, hints, the two ratios for the factor; a Kopfnuss's has its number and no
                date, so it counts for "Gelöst" but never for the streak or the factor
     started    when each puzzle was first started ("Gespielt")
+    skipped    the Kopfnüsse skipped, by number, with the time of the skip
     current    a snapshot of each unsolved game, so a reload resumes it (paused); read back,
                it keeps only what fits its board, and one that can't go on is dropped
     games      the last 120 games' event logs, for the debug report
     settings   hide the time, the backup file's name, the end screen's details
 
-The **backup file** holds solves, starts and settings; stats and the factor follow from them.
+The **backup file** holds solves, starts, skips and settings; stats and the factor follow from them.
 Reading one treats it as a file anyone could have edited: only known fields of the right type,
 words of A-Z and ÄÖÜ, ids and dates of the expected shape, times only as the page writes them
 (toISOString), at most 4 MB and 5000 solves (a year of daily play is about 0.4 MB). The maps keyed

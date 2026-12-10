@@ -4,7 +4,7 @@
 //
 //	node tools/ui-check.mjs
 //	SHOTS=/tmp/ui         screenshots there
-//	ONLY=looks,play,...   some parts only (looks, play, gloss, intro, runout, storage, offline, dates)
+//	ONLY=looks,play,...   some parts only (looks, play, gloss, intro, runout, storage, offline, dates, kopfnuss)
 //	BACKUP=/path.json     also import a real backup and compare; BACKUP_DAY=date
 //	BROWSER=webkit        Playwright's WebKit instead of Chromium (CHROME is then ignored)
 //
@@ -1029,6 +1029,70 @@ if (part('kopfnuss')) {
 		const over = await page.evaluate(() => { const els = [...document.querySelectorAll('#end > *:not([hidden])')].map(e => e.getBoundingClientRect()); return els.some((a, i) => els.some((b, j) => j > i && a.bottom > b.top + 1 && b.bottom > a.top + 1)); });
 		check(!over, `kopfnuss ${tag}: nothing on the end screen overlaps`);
 		check(!errors.length, `kopfnuss ${tag}: no errors in the console`, errors.join(' | '));
+		await ctx.close();
+	}
+
+	// one skip a day: at once with Rückgängig, then off until tomorrow; the skipped one in the Archiv
+	const skipped = page => page.evaluate(() => ({ ...window.__wortnetz.state().skipped }));
+	const skipOff = async page => await page.evaluate(() => document.getElementById('bKnSkip').disabled) && await vis(page, '#eKnSkip') && await txt(page, '#eKnSkip') === 'Überspringen geht morgen wieder.';
+	for (const [w, h] of [[402, 874], [1280, 900]]) for (const scheme of ['light', 'dark']) {
+		const tag = `${w}-${scheme}`;
+		const { ctx, page, errors } = await open({ ctx: { viewport: { width: w, height: h }, colorScheme: scheme }, state: stateWith(['2026-11-26', TODAY]) });
+		await page.waitForFunction(() => !document.getElementById('eKn').hidden, null, { timeout: 5000 }).catch(() => {});
+		const streakTile = await txt(page, '#eTiles .st:nth-child(3)'), nSolves = () => page.evaluate(() => Object.keys(window.__wortnetz.state().solves).length), solved0 = await nSolves();
+		check(await vis(page, '#bKnSkip') && await txt(page, '#bKnSkip') === 'Überspringen' && !(await page.evaluate(() => document.getElementById('bKnSkip').disabled)) && !(await vis(page, '#eKnSkip')), `skip ${tag}: the card offers Überspringen beside Kopfnuss spielen`);
+		await page.click('#bKnSkip');
+		check(await vis(page, '#toast [data-act="toast"]') && (await txt(page, '#toast')) === 'Kopfnuss 1 übersprungen.Rückgängig', `skip ${tag}: at once, the toast "Kopfnuss 1 übersprungen." with Rückgängig`, await txt(page, '#toast'));
+		check(await txt(page, '#eKnNr') === 'Nr. 2' && await txt(page, '#bKn') === 'Kopfnuss spielen' && await skipOff(page) && Object.keys(await skipped(page)).join() === '1', `skip ${tag}: the card offers Nr. 2, Überspringen off, "Überspringen geht morgen wieder."`, await txt(page, '#eKn'));
+		check(await nSolves() === solved0 && await txt(page, '#eTiles .st:nth-child(3)') === streakTile, `skip ${tag}: counts for nothing (Gelöst and the streak as before)`);
+		await page.click('#toast [data-act="toast"]');
+		check(await txt(page, '#eKnNr') === 'Nr. 1' && !(await page.evaluate(() => document.getElementById('bKnSkip').disabled)) && !(await vis(page, '#eKnSkip')) && !Object.keys(await skipped(page)).length, `skip ${tag}: Rückgängig: Nr. 1 again, the skip back`);
+		await page.click('#bKnSkip');
+		await page.evaluate(() => { document.getElementById('toast').hidden = true; });
+		await shot(page, { path: `${SHOTS}/kopfnuss-skip-${tag}.png`, fullPage: true });
+		await page.reload();
+		await ready(page);
+		await page.waitForFunction(() => !document.getElementById('eKn').hidden, null, { timeout: 5000 }).catch(() => {});
+		check(await txt(page, '#eKnNr') === 'Nr. 2' && await skipOff(page), `skip ${tag}: kept after a reload: Nr. 2, still off today`, await txt(page, '#eKn'));
+		await page.click('#end [data-open="archive"]');
+		check(await txt(page, '#sheet [data-kn="1"] small') === 'übersprungen', `skip ${tag}: the Archiv lists Nr. 1 as "übersprungen"`, await txt(page, '#sheet [data-kn="1"]'));
+		await page.evaluate(() => document.querySelector('#sheet [data-kn="1"]').scrollIntoView());
+		await shot(page, { path: `${SHOTS}/kopfnuss-skip-archiv-${tag}.png` });
+		await page.click('#sheet [data-kn="1"]');
+		await page.waitForFunction(() => window.__wortnetz.game() && window.__wortnetz.game().kopfnuss === 1, null, { timeout: 5000 }).catch(() => {});
+		check(await txt(page, '#day') === 'Kopfnuss 1' && await page.evaluate(() => window.__wortnetz.view()) !== 'end', `skip ${tag}: a tap plays it`, await txt(page, '#day'));
+		await page.click('#pausecard');
+		const G0 = await W(page);
+		for (const t of Object.keys(G0.targets)) { await drag(page, G0.targets[t].paths[0]); if ((await W(page)).solved) break; }
+		await page.waitForFunction(() => window.__wortnetz.view() === 'end', null, { timeout: 5000 }).catch(() => {});
+		check(await page.evaluate(() => document.getElementById('bNext').dataset.kn) === '2', `skip ${tag}: solved from the Archiv, Nächstes is Nr. 2`);
+		await page.click('#end [data-open="archive"]');
+		check((await txt(page, '#sheet [data-kn="1"] small')).startsWith('gelöst'), `skip ${tag}: then the Archiv says gelöst`, await txt(page, '#sheet [data-kn="1"]'));
+		check(!errors.length, `skip ${tag}: no errors in the console`, errors.join(' | '));
+		await ctx.close();
+	}
+	// the next day in Berlin: the skip is back; one made at 00:30 Berlin (23:30 UTC) counts for that day
+	{
+		const next = '2026-11-28';
+		const st = stateWith(['2026-11-26', TODAY, next], { skipped: { 1: `${TODAY}T20:00:00.000Z` } });
+		const a = await open({ time: at(next), state: st });
+		await a.page.waitForFunction(() => !document.getElementById('eKn').hidden, null, { timeout: 5000 }).catch(() => {});
+		check(await txt(a.page, '#eKnNr') === 'Nr. 2' && !(await a.page.evaluate(() => document.getElementById('bKnSkip').disabled)) && !(await vis(a.page, '#eKnSkip')), 'skip: the next day Überspringen is back', await txt(a.page, '#eKn'));
+		await a.ctx.close();
+		const b = await open({ time: at(next), state: stateWith(['2026-11-26', TODAY, next], { skipped: { 1: `${TODAY}T23:30:00.000Z` } }) });
+		await b.page.waitForFunction(() => !document.getElementById('eKn').hidden, null, { timeout: 5000 }).catch(() => {});
+		check(await skipOff(b.page), 'skip: one at 00:30 in Berlin is that day\'s');
+		await b.ctx.close();
+	}
+	// only skipped ones left: the card says where they are, no buttons
+	{
+		const pool = JSON.parse(readFileSync(join(REPO, 'puzzles', index.batches.find(b => b.kopfnuss).kopfnuss), 'utf8'));
+		const all = Object.fromEntries(pool.boards.map(b => [b.nr, '2026-11-20T10:00:00.000Z']));
+		const { ctx, page, errors } = await open({ ctx: { viewport: { width: 402, height: 874 } }, state: stateWith(['2026-11-26', TODAY], { skipped: all }) });
+		await page.waitForFunction(() => !document.getElementById('eKn').hidden, null, { timeout: 5000 }).catch(() => {});
+		check(await txt(page, '#eKnText') === 'Die übrigen Kopfnüsse sind übersprungen. Im Archiv kannst du sie lösen.' && !(await vis(page, '#eKnBtns')) && !(await vis(page, '#eKnSkip')) && await txt(page, '#eKnNr') === '', `skip: only skipped ones left (${pool.boards.length}): the card points to the Archiv, no buttons`, await txt(page, '#eKn'));
+		await shot(page, { path: `${SHOTS}/kopfnuss-skip-rest-402.png`, fullPage: true });
+		check(!errors.length, 'skip rest: no errors in the console', errors.join(' | '));
 		await ctx.close();
 	}
 }
