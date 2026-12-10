@@ -34,5 +34,5 @@ generator), written for someone who codes.
   to run inside another site's frame. There is never a repository named alanceil42.github.io:
   its site would sit at / and its service worker could take over every project's pages.
 - A change to what is kept or to the backup file must still read every older backup file.
-- Docs: lines at most 101 columns, tables padded for reading in vi. Bash: indent with tabs.
+- Docs: tables padded for reading in vi. Bash: indent with tabs.
 - Plain JavaScript modules, no build step, no dependencies at run time.
