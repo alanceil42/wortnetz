@@ -1,7 +1,8 @@
 // Kopfnüsse: hard extra boards, numbered on across the year batches (puzzles/kopfnuss-<start>.json,
 // made by gen/gen.py --kopfnuss), the same for everyone. Each holds one rare word whose meaning
 // the end screen shows. Pure: the page fetches the files after today's solve and asks here which
-// one comes next. One at a time: the lowest number not solved yet, started or not.
+// one comes next. One at a time: the lowest number not solved yet, started or not, unless skipped
+// (one skip a day; a skipped one stays in the Archiv).
 
 import { kopfnussNo } from './game.js';
 
@@ -37,15 +38,29 @@ export function poolMap(files) {
 }
 
 /**
- * What the card after today's solve offers.
+ * What the card after today's solve offers: the lowest number neither solved nor skipped.
  * @param {Map<number, object>} pool
  * @param {(nr: number) => boolean} solved
  * @param {(nr: number) => boolean} started an unsolved game of it is kept
- * @returns {{state: 'play'|'resume'|'done'|'none', nr: number|null}} none: no pool (not loaded,
- *   or none in the batches); done: every one solved
+ * @param {(nr: number) => boolean} [skipped]
+ * @returns {{state: 'play'|'resume'|'done'|'rest'|'none', nr: number|null}} none: no pool (not
+ *   loaded, or none in the batches); done: every one solved; rest: the ones left are skipped
  */
-export function next(pool, solved, started) {
+export function next(pool, solved, started, skipped = () => false) {
 	if (!pool.size) return { state: 'none', nr: null };
-	for (const nr of pool.keys()) if (!solved(nr)) return { state: started(nr) ? 'resume' : 'play', nr };
-	return { state: 'done', nr: null };
+	let rest = false;
+	for (const nr of pool.keys()) {
+		if (solved(nr)) continue;
+		if (skipped(nr)) { rest = true; continue; }
+		return { state: started(nr) ? 'resume' : 'play', nr };
+	}
+	return { state: rest ? 'rest' : 'done', nr: null };
 }
+
+/**
+ * One skip a day (in Berlin, as the hints): none of the skips' times falls on today.
+ * @param {string[]} times the skips' times (ISO)
+ * @param {string} today YYYY-MM-DD
+ * @param {(d: Date) => string} dayOf a moment's day in Berlin
+ */
+export const canSkip = (times, today, dayOf) => !times.some(t => dayOf(new Date(t)) === today);

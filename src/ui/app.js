@@ -110,8 +110,10 @@ function loadKopfnuss() {
 }
 const todaySolved = () => { const p = DAYS.get(TODAY); return !!(p && ST.solves[p.id]); };
 const knSolved = () => rec.kopfnussSolves(ST);
-/** the Kopfnuss the card offers: the lowest number not solved */
-const knNext = () => { const s = knSolved(); return kn.next(KN, nr => s.has(nr), nr => !!ST.current[KN.get(nr).id]); };
+/** the Kopfnuss the card offers: the lowest number neither solved nor skipped */
+const knNext = () => { const s = knSolved(); return kn.next(KN, nr => s.has(nr), nr => !!ST.current[KN.get(nr).id], nr => !!ST.skipped[nr]); };
+/** whether today's skip is still there (one a day, in Berlin) */
+const knCanSkip = () => kn.canSkip(Object.values(ST.skipped), TODAY, berlinDate);
 /**
  * The word explanations, after the first board is drawn: they are big and only a tap needs them.
  * Taken in the index's order once all are here; a file that fails leaves its words "not loaded",
@@ -542,10 +544,15 @@ function knCard() {
 	c.hidden = k.state === 'none';
 	if (c.hidden) return;
 	$('eKnNr').textContent = k.nr ? `Nr. ${k.nr}` : '';
-	$('eKnText').textContent = k.state === 'done' ? 'Alle Kopfnüsse gelöst. Neue kommen mit dem nächsten Jahr.' : 'Ein dichtes Netz mit einem seltenen Wort.';
-	$('bKn').hidden = k.state === 'done';
+	$('eKnText').textContent = k.state === 'done' ? 'Alle Kopfnüsse gelöst. Neue kommen mit dem nächsten Jahr.'
+		: k.state === 'rest' ? 'Die übrigen Kopfnüsse sind übersprungen. Im Archiv kannst du sie lösen.' : 'Ein dichtes Netz mit einem seltenen Wort.';
+	const open = k.state === 'play' || k.state === 'resume', skip = open && knCanSkip();
+	$('eKnBtns').hidden = !open;
 	$('bKn').textContent = k.state === 'resume' ? 'Weiterspielen' : 'Kopfnuss spielen';
 	$('bKn').dataset.kn = k.nr ? String(k.nr) : '';
+	$('bKnSkip').disabled = !skip;
+	$('bKnSkip').dataset.kn = k.nr ? String(k.nr) : '';
+	$('eKnSkip').hidden = !open || skip;
 }
 /** a Kopfnuss's rare word: its meaning under the chips, open */
 function rareCard(w) {
@@ -634,6 +641,14 @@ $('bNext').addEventListener('click', () => {
 	if (nr) openKopfnuss(+nr); else if (date) openDay(date);
 });
 $('bKn').addEventListener('click', () => { const nr = +$('bKn').dataset.kn; if (nr) openKopfnuss(nr); });
+// one skip a day: at once, Rückgängig in the toast (no dialog); the skipped one stays in the Archiv
+$('bKnSkip').addEventListener('click', () => {
+	const nr = +$('bKnSkip').dataset.kn;
+	if (!nr || !knCanSkip()) return;
+	const undo = rec.skipKopfnuss(ST, nr);
+	save(); nextButton(); knCard();
+	toast(`Kopfnuss ${nr} übersprungen.`, { action: { label: 'Rückgängig', run: () => { undo(); save(); nextButton(); knCard(); } } });
+});
 /**
  * Teilen: the day, the time and the hints, no word. On a phone the share sheet (as Backup's file:
  * the chat apps and Kopieren); elsewhere, or where the sheet fails, onto the clipboard.
@@ -733,17 +748,20 @@ function openSheet(kind, word = '') {
 			const cur = day && day.id === p.id ? ' cur' : '';
 			return `<button class="day${cur}" type="button" data-day="${d}"><span><b>${shortDay(d)}</b> <small>· Rätsel ${puzzleNo(d)}</small></span><small class="${s ? 'ok' : ''}">${st}</small></button>`;
 		}).join('') || '<p class="note">Noch kein Tag erreicht.</p>'}</div>`;
-		// the Kopfnüsse solved, newest first: a tap opens one, as a day
-		const kns = [...knSolved()].reverse();
-		if (kns.length) h += `<h3 class="arch">Kopfnüsse</h3><div class="days">${kns.map(([nr, s]) => {
-			const cur = day && day.id === s.puzzle ? ' cur' : '';
-			return `<button class="day${cur}" type="button" data-kn="${nr}"><span><b>Nr. ${nr}</b></span><small class="ok">${ST.settings.hideTime ? 'gelöst' : `gelöst ${fmt(s.ms)}`}</small></button>`;
+		// the Kopfnüsse solved or skipped, newest first: a tap opens one, as a day
+		const solvedKn = knSolved();
+		const kns = [...new Set([...solvedKn.keys(), ...Object.keys(ST.skipped).map(Number)])].sort((a, b) => b - a);
+		if (kns.length) h += `<h3 class="arch">Kopfnüsse</h3><div class="days">${kns.map(nr => {
+			const s = solvedKn.get(nr);
+			const cur = day && day.kopfnuss === nr ? ' cur' : '';
+			const st = s ? (ST.settings.hideTime ? 'gelöst' : `gelöst ${fmt(s.ms)}`) : 'übersprungen';
+			return `<button class="day${cur}" type="button" data-kn="${nr}"><span><b>Nr. ${nr}</b></span><small class="${s ? 'ok' : ''}">${st}</small></button>`;
 		}).join('')}</div>`;
 	} else {
 		h = `<div class="top"><h2 id="sheetTitle">So geht's</h2>${close}</div>
 		<div class="group"><p class="text">Zieh den Finger über verbundene Buchstaben, mindestens 4. Oder tippe sie nacheinander an und den letzten noch einmal zum Abschicken. Jedes gefundene Wort macht Buchstaben und Linien frei, die kein anderes Wort mehr braucht.</p></div>
 		<div class="group"><p class="text">Ein echtes Wort, das nicht gesucht ist, zählt als Extrawort und nimmt 10 Sekunden von der Uhr. Jeden Tag ein Rätsel; verpasste Tage im Archiv (Kalender). Auf die Uhr tippen hält sie an.</p></div>
-		<div class="group"><p class="text">Nach dem Tagesrätsel wartet eine Kopfnuss: ein schweres Netz mit einem seltenen Wort, für alle dieselbe. Ihre Tipps gibt es jeden Tag neu. Sie zählt für „Gelöst“, nicht für die Serie und nicht für die erwartete Zeit.</p></div>
+		<div class="group"><p class="text">Nach dem Tagesrätsel wartet eine Kopfnuss: ein schweres Netz mit einem seltenen Wort, für alle dieselbe. Ihre Tipps gibt es jeden Tag neu, und einmal am Tag lässt sich eine überspringen; sie bleibt im Archiv. Sie zählt für „Gelöst“, nicht für die Serie und nicht für die erwartete Zeit.</p></div>
 		<button class="btn" type="button" data-act="example">Probierrätsel noch einmal</button>
 		<div class="group"><p class="text">Gespeichert wird nur auf diesem Gerät. Einstellungen, Backup sichert deine Lösungen als Datei.</p></div>
 		<div class="group"><p class="text">wortnetz ist eine deutsche Version von <a href="${ORIGINAL}" target="_blank" rel="noopener noreferrer nofollow">Zanagrams</a>, einem englischen Worträtsel von PZL games. Danke für die Idee! wortnetz ist ein Hobbyprojekt und nicht mit PZL games verbunden.</p></div>
@@ -834,7 +852,7 @@ async function debugReport() {
 			showing: { date: day ? day.date : null, puzzle: day ? day.id : null, view, rotation: rot, paused: G ? G.pausedBy : null },
 			settings: ST.settings,
 			intro: ST.intro,
-			kopfnuss: { files: knFiles, loaded: KN.size, next: KN.size ? knNext() : null, solved: [...knSolved().keys()] },
+			kopfnuss: { files: knFiles, loaded: KN.size, next: KN.size ? knNext() : null, solved: [...knSolved().keys()], skipped: ST.skipped, canSkip: knCanSkip() },
 			batch: { days: DAYS.size, first: [...DAYS.keys()][0] || null, last: [...DAYS.keys()].at(-1) || null, runOut: runOut(DAYS, TODAY).state },
 			stats: { ...rec.stats(ST), onTime: [...rec.stats(ST).onTime] },
 			factor: { formula: FORMULA, now: rec.factorNow(ST, puzzleOf), fromActive: rec.factorNow(ST, puzzleOf, null, 'ratioActive'), ratios: solves.map(s => ({ puzzle: s.puzzle, ...rec.ratiosNow(s, puzzleOf), kept: { ratio: s.ratio, ratioActive: s.ratioActive, formula: s.formula ?? 2 } })) },
@@ -1047,7 +1065,7 @@ else framed();
 // for tools/ui-check.mjs: the page's own functions, read-only use
 window.__wortnetz = {
 	state: () => ST, game: () => G, today: () => TODAY, view: () => view, intro: () => intro,
-	kopfnuss: () => ({ loaded: KN.size, next: KN.size ? knNext() : null }),
+	kopfnuss: () => ({ loaded: KN.size, next: KN.size ? knNext() : null, skipped: { ...ST.skipped }, canSkip: knCanSkip() }),
 	gloss: () => ({ files: GLOSS.files, done: GLOSS.done, failed: GLOSS.failed, words: GLOSS.words.size }),
 	/** a tile's centre in page coordinates, as drawn now (rotation included) */
 	tileXY(i) { const [x, y] = XY(i); const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; },

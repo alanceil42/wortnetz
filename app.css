@@ -276,6 +276,10 @@ td.n { color: var(--muted); width: 1.5em; }
 .khead span { color: var(--muted); font-size: calc(14 * var(--t)); }
 .kcard p { margin: 0; }
 .kbtn { border-color: var(--accent); color: var(--accent); }
+.kbtns { display: flex; gap: 10px; }
+.kbtns .btn { flex: 1; }
+.kbtns .btn:disabled { opacity: 0.45; }
+.kcard .knote { color: var(--muted); font-size: calc(14 * var(--t)); }
 .sheet h3.arch { margin: 4px 0 -8px; font-size: calc(13 * var(--t)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
 #end .gcard > h3 { margin: 0 0 4px; font-size: calc(16 * var(--t)); letter-spacing: .04em; color: var(--ink); text-transform: none; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }

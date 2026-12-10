@@ -110,3 +110,42 @@ test('Teilen after a Kopfnuss: its number instead of the day', () => {
 	assert.equal(shareText({ kopfnuss: 5, ms: 527_000, hints: 2, words: 15, url: 'https://example.github.io/wortnetz/' }),
 		`wortnetz Kopfnuss 5: 8:47, 2 Tipps\n${'\u{1F7E9}'.repeat(15)} ${'\u{1F4A1}'.repeat(2)}\nhttps://example.github.io/wortnetz/`);
 });
+
+test('skipping: the card goes past a skipped one; rest when only skipped ones are left', () => {
+	const pool = new Map([[1, {}], [2, {}], [3, {}]]);
+	const solved = nr => nr === 1, none = () => false;
+	assert.deepEqual(kn.next(pool, solved, none, nr => nr === 2), { state: 'play', nr: 3 });
+	assert.deepEqual(kn.next(pool, solved, nr => nr === 3, nr => nr === 2), { state: 'resume', nr: 3 });
+	assert.deepEqual(kn.next(pool, solved, none, nr => nr >= 2), { state: 'rest', nr: null });
+	assert.deepEqual(kn.next(pool, () => true, none, () => true), { state: 'done', nr: null });	// solved wins over skipped
+	assert.deepEqual(kn.next(pool, solved, none), { state: 'play', nr: 2 });	// no skips given
+});
+
+test('one skip a day, in Berlin: a skip at 23:30 Berlin is the day before 00:30', () => {
+	const dayOf = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(d);
+	assert.equal(kn.canSkip([], '2026-12-11', dayOf), true);
+	assert.equal(kn.canSkip(['2026-12-11T19:00:00.000Z'], '2026-12-11', dayOf), false);
+	assert.equal(kn.canSkip(['2026-12-10T22:30:00.000Z'], '2026-12-10', dayOf), false);	// 23:30 in Berlin
+	assert.equal(kn.canSkip(['2026-12-10T22:30:00.000Z'], '2026-12-11', dayOf), true);
+	assert.equal(kn.canSkip(['2026-12-10T23:30:00.000Z'], '2026-12-11', dayOf), false);	// 00:30 the next day
+});
+
+test('a skip is kept and undone; it reads back from storage and the backup file, older files have none', () => {
+	const st = rec.emptyState();
+	const undo = rec.skipKopfnuss(st, 2, new Date('2026-12-11T19:00:00.000Z'));
+	assert.deepEqual({ ...st.skipped }, { 2: '2026-12-11T19:00:00.000Z' });
+	assert.deepEqual({ ...rec.cleanState(JSON.parse(JSON.stringify(st))).skipped }, { 2: '2026-12-11T19:00:00.000Z' });
+	const b = rec.readBackup(JSON.stringify(rec.backupJson(st)));
+	assert.deepEqual({ ...b.skipped }, { 2: '2026-12-11T19:00:00.000Z' });
+	undo();
+	assert.deepEqual({ ...st.skipped }, {});
+	// a merge keeps the earlier skip; junk keys and times are dropped; a file without skips has none
+	rec.skipKopfnuss(st, 2, new Date('2026-12-12T19:00:00.000Z'));
+	rec.mergeBackup(st, b);
+	assert.equal(st.skipped[2], '2026-12-11T19:00:00.000Z');
+	const junk = rec.readBackup(JSON.stringify({ kind: rec.BACKUP_KIND, v: 1, solves: [], skipped: { 0: '2026-12-11T19:00:00.000Z', x: '2026-12-11T19:00:00.000Z', 3: 'gestern', __proto__: 1, 10000: '2026-12-11T19:00:00.000Z', 4: '2026-12-11T19:00:00.000Z' } }));
+	assert.deepEqual({ ...junk.skipped }, { 4: '2026-12-11T19:00:00.000Z' });
+	assert.deepEqual({ ...rec.readBackup(JSON.stringify({ kind: rec.BACKUP_KIND, v: 1, solves: [] })).skipped }, {});
+	// a skip changes nothing of Gelöst, Gespielt or the streak
+	assert.deepEqual(rec.stats(st), rec.stats(rec.emptyState()));
+});

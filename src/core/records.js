@@ -10,7 +10,8 @@
 //
 // A Kopfnuss (an extra board, numbered, no date) is a solve like a day's, with its number in
 // "kopfnuss": it counts for Gelöst and Gespielt, never for the factor (its ratios are kept all
-// the same) nor the streak (that goes by date).
+// the same) nor the streak (that goes by date). A Kopfnuss skipped is kept by its number with the
+// time of the skip, in the backup file too: without it a restore would offer it again.
 
 import { factorOf, ratios, FORMULA } from './timing.js';
 
@@ -40,6 +41,7 @@ export function emptyState() {
 		started: idMap(),	// puzzle id -> first start (ISO): "Gespielt"
 		games: [],	// every game's record, for the debug report
 		current: idMap(),	// puzzle id -> unsolved game snapshot (resumes after a reload)
+		skipped: idMap(),	// Kopfnuss number ("2") -> when it was skipped (ISO)
 		settings: { hideTime: false, fileName: '', details: false },
 		intro: null,	// ISO: when the first run (welcome, example puzzle) was done or skipped
 		inFile: idMap(),	// puzzle id -> true: its solve is in a backup file (exported or imported)
@@ -70,6 +72,8 @@ const when = v => (isTime(v) ? v : undefined);
 const earlier = (a, b) => Date.parse(a) < Date.parse(b);
 /** the [key, value] pairs of a plain object whose key is a puzzle id */
 const idEntries = o => Object.entries(o).filter(([k]) => ID.test(k));
+/** the skips of a plain object: a Kopfnuss number 1-9999 as the key, a time as the value */
+const skipEntries = o => (isObj(o) ? Object.entries(o).filter(([k, v]) => /^[1-9]\d{0,3}$/.test(k) && when(v)) : []);
 /**
  * The newest ENTRIES_MAX of [key, value] pairs, by the time timeOf gives (an ISO string). Past the
  * limit the oldest go: a device that plays for years, or a file merged in, never loses today's.
@@ -140,6 +144,7 @@ export function cleanState(s) {
 		const ok = idEntries(s.current).filter(([, v]) => isObj(v)).map(([k, v]) => [k, { ...v, events: events(v.events) }]);
 		for (const [k, v] of newest(ok, v => v.startedAt)) st.current[k] = v;
 	}
+	for (const [k, v] of newest(skipEntries(s.skipped), v => v)) st.skipped[k] = v;
 	st.settings = cleanSettings(s.settings);
 	// a mark belongs to a solve kept here
 	if (isObj(s.inFile)) for (const [k, v] of idEntries(s.inFile)) if (v === true && st.solves[k]) st.inFile[k] = true;
@@ -207,6 +212,13 @@ export function stats(st) {
 	return { played: new Set([...Object.keys(st.started), ...Object.keys(st.solves)]).size, solved: all.length, onTime, kopfnuss: all.filter(s => s.kopfnuss).length };
 }
 
+/** a Kopfnuss skipped now; undo() takes the skip back (the toast's Rückgängig) */
+export function skipKopfnuss(st, nr, now = new Date()) {
+	const k = String(nr), before = st.skipped[k];
+	st.skipped[k] = now.toISOString();
+	return () => { if (before) st.skipped[k] = before; else delete st.skipped[k]; };
+}
+
 /** the Kopfnüsse solved: number -> solve, by number */
 export function kopfnussSolves(st) {
 	const m = new Map();
@@ -223,12 +235,13 @@ export const BACKUP_KIND = 'wortnetz-backup';
 export const BACKUP_VERSION = 1;
 export const BACKUP_TOO_BIG = 'Datei zu groß für eine wortnetz-Sicherung.';
 
-/** the file's content: solves, starts, settings; stats and the factor follow from them */
+/** the file's content: solves, starts, the Kopfnüsse skipped, settings; stats and the factor follow from them */
 export function backupJson(st, now = new Date()) {
 	return {
 		app: 'wortnetz', kind: BACKUP_KIND, v: BACKUP_VERSION, made: now.toISOString(),
 		solves: solvesInOrder(st),
 		started: st.started,
+		skipped: st.skipped,
 		settings: cleanSettings(st.settings),
 	};
 }
@@ -240,8 +253,9 @@ export function markExported(st, now = new Date()) {
 }
 
 /**
- * A backup file's text read: {solves, started, settings} or an error in German for the toast.
- * @returns {{ok: true, solves: object[], started: object, settings: object} | {ok: false, error: string}}
+ * A backup file's text read: {solves, started, skipped, settings} or an error in German for the
+ * toast. A file before the Kopfnüsse has no skips.
+ * @returns {{ok: true, solves: object[], started: object, skipped: object, settings: object} | {ok: false, error: string}}
  */
 export function readBackup(text) {
 	if (typeof text !== 'string' || text.length > BACKUP_MAX_BYTES) return { ok: false, error: BACKUP_TOO_BIG };
@@ -249,24 +263,29 @@ export function readBackup(text) {
 	try { j = JSON.parse(text); } catch { return { ok: false, error: 'Keine JSON-Datei.' }; }
 	if (!isObj(j) || j.kind !== BACKUP_KIND) return { ok: false, error: 'Keine wortnetz-Sicherung.' };
 	if (j.v > BACKUP_VERSION) return { ok: false, error: 'Sicherung einer neueren Version.' };
-	if ((Array.isArray(j.solves) && j.solves.length > ENTRIES_MAX) || (isObj(j.started) && Object.keys(j.started).length > ENTRIES_MAX)) return { ok: false, error: BACKUP_TOO_BIG };
+	if ((Array.isArray(j.solves) && j.solves.length > ENTRIES_MAX) || (isObj(j.started) && Object.keys(j.started).length > ENTRIES_MAX)
+		|| (isObj(j.skipped) && Object.keys(j.skipped).length > ENTRIES_MAX)) return { ok: false, error: BACKUP_TOO_BIG };
 	const solves = (Array.isArray(j.solves) ? j.solves : []).map(cleanSolve).filter(Boolean);
 	const started = idMap();
 	if (isObj(j.started)) for (const [k, v] of idEntries(j.started)) if (when(v)) started[k] = v;
-	return { ok: true, solves, started, settings: cleanSettings(j.settings) };
+	const skipped = idMap();
+	for (const [k, v] of skipEntries(j.skipped)) skipped[k] = v;
+	return { ok: true, solves, started, skipped, settings: cleanSettings(j.settings) };
 }
 
 export const MERGE_TOO_BIG = `Zusammen mit diesem Browser mehr als ${ENTRIES_MAX} Spiele, nicht importiert.`;
 
 /**
- * An import merged in: per puzzle the first solve wins (the earlier `at`); starts keep the
- * earlier; the file's settings replace these (it is a restore). Returns counts for the toast, or
+ * An import merged in: per puzzle the first solve wins (the earlier `at`); starts and skips keep
+ * the earlier; the file's settings replace these (it is a restore). Returns counts for the toast, or
  * null, with nothing changed, when solves or starts together would pass ENTRIES_MAX: storage read
  * back would drop the oldest of them at every reload.
  */
 export function mergeBackup(st, b) {
 	const union = (here, there) => new Set([...Object.keys(here), ...there]).size;
-	if (union(st.solves, b.solves.map(s => s.puzzle)) > ENTRIES_MAX || union(st.started, Object.keys(b.started)) > ENTRIES_MAX) return null;
+	const skips = b.skipped || {};
+	if (union(st.solves, b.solves.map(s => s.puzzle)) > ENTRIES_MAX || union(st.started, Object.keys(b.started)) > ENTRIES_MAX
+		|| union(st.skipped, Object.keys(skips)) > ENTRIES_MAX) return null;
 	let added = 0, replaced = 0, kept = 0;
 	for (const s of b.solves) {
 		const have = st.solves[s.puzzle];
@@ -276,6 +295,7 @@ export function mergeBackup(st, b) {
 		st.inFile[s.puzzle] = true;
 	}
 	for (const [k, v] of Object.entries(b.started)) if (!st.started[k] || earlier(v, st.started[k])) st.started[k] = v;
+	for (const [k, v] of Object.entries(skips)) if (!st.skipped[k] || earlier(v, st.skipped[k])) st.skipped[k] = v;
 	st.settings = cleanSettings(b.settings);
 	return { added, replaced, kept };
 }
