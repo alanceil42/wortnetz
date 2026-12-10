@@ -138,6 +138,47 @@ for i in sorted(idx, key=lambda i: i['start']):
 		if miss: fail(f"{g}: {len(miss)} words of {i['file']} missing (gen/gloss.py {i['file']})")
 		kb = len(gzip.compress(raw, 9)) / 1000
 		if kb > GLOSS_KB: fail(f'{g}: {kb:.0f} KB gzip, over {GLOSS_KB} KB')
+# the Kopfnuss pools (gen.py --kopfnuss): numbered on across the batches, each board hard by the
+# generator's rules with exactly one rare word, whose meaning the file holds; no rare word twice
+rares, nr = {}, 1
+for i in sorted(idx, key=lambda i: i['start']):
+	k = i.get('kopfnuss')
+	if not k: continue
+	kp = os.path.join(PUZ, os.path.basename(k))
+	if not os.path.exists(kp): fail(f"index.json: {i['file']}'s Kopfnuss pool {k} is missing"); continue
+	raw = open(kp, 'rb').read()
+	pool = json.loads(raw)
+	if pool.get('kind') != 'wortnetz-kopfnuss' or pool.get('batch') != i['file']: fail(f"{k}: not the Kopfnuss pool of {i['file']}")
+	if pool.get('first') != nr: fail(f"{k}: first {pool.get('first')}, the pools before end at {nr - 1}")
+	gloss = pool.get('gloss') or {}
+	for n, d in enumerate(pool.get('boards', [])):
+		r = d.get('rare')
+		tag = f"{k} Nr. {d.get('nr')}"
+		if d.get('nr') != nr + n: fail(f"{tag}: should be Nr. {nr + n}")
+		if r in rares: fail(f'{tag}: rare word again (first {rares[r]})')
+		rares[r] = tag
+		if not gen.rare_ok(r): fail(f'{tag}: {r} is no rare word by the rules')
+		elif not gen.rare_gloss_ok(r, gloss.get(r)): fail(f'{tag}: {r} without a usable meaning in the file')
+		edges = {tuple(e) for e in d['edges']}
+		if d['id'] != gen.board_id(d['letters'], edges): fail(f'{tag}: id is not the board\'s')
+		paths = {w: x['paths'] for w, x in d['targets'].items()}
+		e2, t2, b2, nodes = gen.evaluate(d['letters'], edges, {r})
+		if set(t2) != set(d['targets']) or e2 != edges: fail(f'{tag}: targets or lines are not what the board traces')
+		if len(nodes) < 16 or not 12 <= len(d['targets']) <= 16 or max(map(len, d['targets'])) < 7:
+			fail(f'{tag}: not a full board (16 letters, 12-16 targets, one of 7+)')
+		if len(edges) < gen.KN_LINES or gen.draft3(edges, paths) <= gen.HARD_CAP:
+			fail(f'{tag}: not hard ({len(edges)} lines, expected {gen.draft3(edges, paths):.0f} s)')
+		odd = [w for w in d['targets'] if w != r and w not in gen.TARGET]
+		if odd: fail(f'{tag}: {len(odd)} targets beside the rare word are no targets now')
+		for w in list(d['targets']) + list(d['bonus']):
+			if gen.bad(w): fail(f'{tag}: a word matches disallow.txt or disallow-exact.txt')
+			if w not in gloss: fail(f'{tag}: {w} has no key in the file\'s explanations (gen/gloss.py)')
+		if any(w in gen.STOP for w in d['targets']): fail(f'{tag}: a target is on bonusonly.txt')
+	nr += len(pool.get('boards', []))
+	kb = len(gzip.compress(raw, 9)) / 1000
+	if kb > GLOSS_KB: fail(f'{k}: {kb:.0f} KB gzip, over {GLOSS_KB} KB')
+	print(f"{k}: {len(pool.get('boards', []))} Kopfnüsse checked")
+
 if notes: print(f"note: {notes} targets of days as played would not be targets under today's rules")
 print('check:', 'FAILED' if bad else 'OK', bad, 'problems')
 sys.exit(1 if bad else 0)

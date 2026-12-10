@@ -6,7 +6,8 @@
 #	                        [--out puzzles] [--stats]
 #
 # For every batch in index.json (or the ones named) writes puzzles/gloss-<start>.json and names it
-# in the batch's index entry ("gloss"). Every target and bonus word of the batch has a key: a list
+# in the batch's index entry ("gloss"); a batch's Kopfnuss pool (index "kopfnuss", gen.py
+# --kopfnuss) gets the explanations of its boards' words in its own "gloss" field. Every target and bonus word of the batch has a key: a list
 # of [Grundform, Wortart, [meaning, ...]] or null (nothing in the dictionary). A second run gives
 # the same bytes. The dump is not in this repository; never run in CI.
 #
@@ -159,6 +160,13 @@ def batch_words(b):
 	return ws
 
 
+def pool_words(p, bonus=True):
+	"""the words of a Kopfnuss pool's boards"""
+	ws = set()
+	for b in p['boards']: ws |= set(b['targets']) | (set(b['bonus']) if bonus else set())
+	return ws
+
+
 def build(words, data):
 	"""{WORT: explanation or None} for the words, from the dump (two passes)"""
 	path = os.path.join(data, DUMP)
@@ -206,7 +214,8 @@ def run(out, data, names=None, stats=False):
 	todo = [i for i in idx['batches'] if not names or i['file'] in names]
 	if names and len(todo) != len(set(names)): sys.exit(f'gloss.py: not all of {sorted(names)} in index.json')
 	batches = {i['file']: json.load(open(os.path.join(out, i['file']), encoding='utf-8')) for i in todo}
-	words = set().union(*(batch_words(b) for b in batches.values())) if batches else set()
+	pools = {i['file']: json.load(open(os.path.join(out, i['kopfnuss']), encoding='utf-8')) for i in todo if i.get('kopfnuss')}
+	words = set().union(*(batch_words(b) for b in batches.values()), *(pool_words(p) for p in pools.values()))
 	res, kind = build(words, data)
 	apply_fixes(res, fixes(os.path.join(HERE, 'gloss-fix.txt')))
 	for i in todo:
@@ -220,6 +229,16 @@ def run(out, data, names=None, stats=False):
 		B = ws - T
 		print(f"wrote {gname}: targets {sum(1 for w in T if res[w])} of {len(T)}, bonus {sum(1 for w in B if res[w])} of {len(B)}", flush=True)
 		if stats: report(b, res, kind)
+		if i['file'] in pools:
+			# the batch's Kopfnuss pool carries its own explanations (gen.py --kopfnuss)
+			p = pools[i['file']]
+			p['gloss'] = {w: res[w] for w in sorted(pool_words(p))}
+			p['source'], p['license'] = SOURCE, LICENSE
+			with open(os.path.join(out, i['kopfnuss']) + '.part', 'w', encoding='utf-8') as f:
+				json.dump(p, f, ensure_ascii=False, separators=(',', ':'))
+			os.replace(os.path.join(out, i['kopfnuss']) + '.part', os.path.join(out, i['kopfnuss']))
+			T = pool_words(p, bonus=False)
+			print(f"wrote {i['kopfnuss']}: targets {sum(1 for w in T if res[w])} of {len(T)}", flush=True)
 	with open(ipath + '.part', 'w', encoding='utf-8') as f:
 		json.dump(idx, f, ensure_ascii=False, indent='\t')
 		f.write('\n')
