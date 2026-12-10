@@ -7,6 +7,10 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.6.1 - 2026-12-10
+
+Updates that load whole, in Safari too.
+
 - After an update, Safari's engine could run the old version's code under the new version's page,
   and kept doing so at every reload until the app was closed. The page no longer preloads its
   modules, which is what left the old code behind.
