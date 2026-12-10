@@ -17,14 +17,16 @@ export function pageUrl(href) {
 }
 
 /**
- * @param {{date: string, ms: number, hints: number, words: number, hideTime?: boolean, url?: string}} s
- *   a first solve: the board's day (YYYY-MM-DD), its time as the end screen shows it, the hints
- *   used, the words found; hideTime leaves the time out, as the end screen does
- * @returns {string} "wortnetz Do 3.12.: 2:41, 1 Tipp", a row of a green square per word and a
- *   bulb per hint, the address; each on a line of its own
+ * @param {{date?: string, kopfnuss?: number, ms: number, hints: number, words: number, hideTime?: boolean, url?: string}} s
+ *   a first solve: the board's day (YYYY-MM-DD) or its Kopfnuss number, its time as the end
+ *   screen shows it, the hints used, the words found; hideTime leaves the time out, as the end
+ *   screen does
+ * @returns {string} "wortnetz Do 3.12.: 2:41, 1 Tipp" ("wortnetz Kopfnuss 5: 8:47, 2 Tipps"), a
+ *   row of a green square per word and a bulb per hint, the address; each on a line of its own
  */
-export function shareText({ date, ms, hints, words, hideTime = false, url = '' }) {
-	const line = `wortnetz ${shortDay(date)}: ${hideTime ? 'gelöst' : fmt(ms)}, ${hintsText(hints)}`;
+export function shareText({ date, kopfnuss, ms, hints, words, hideTime = false, url = '' }) {
+	const name = kopfnuss ? `Kopfnuss ${kopfnuss}` : shortDay(date);
+	const line = `wortnetz ${name}: ${hideTime ? 'gelöst' : fmt(ms)}, ${hintsText(hints)}`;
 	const row = '\u{1F7E9}'.repeat(words) + (hints > 0 ? ` ${'\u{1F4A1}'.repeat(hints)}` : '');
 	return [line, row, url].filter(Boolean).join('\n');
 }

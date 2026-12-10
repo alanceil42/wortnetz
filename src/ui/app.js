@@ -2,7 +2,8 @@
 // finger, keeps what lasts (src/core/records.js through ./store.js), and holds the sheets:
 // archive, help, settings with Backup and the debug report, and 0.2's
 // plain end screen, the first run, larger type,
-// offline with updates, the notice before the boards run out.
+// offline with updates, the notice before the boards run out; Kopfnüsse, the extra boards after
+// today's solve.
 
 import * as g from '../core/game.js';
 import { expected, ratios, fmt, FORMULA } from '../core/timing.js';
@@ -11,6 +12,7 @@ import * as rec from '../core/records.js';
 import { backupFileName } from '../core/filename.js';
 import { shareText, pageUrl } from '../core/share.js';
 import * as gl from '../core/gloss.js';
+import * as kn from '../core/kopfnuss.js';
 import { homeScreenStep, isIPad } from '../core/platform.js';
 import { loadState, saveState, storageOk, errorStore } from './store.js';
 import { startIntro } from './intro.js';
@@ -52,6 +54,10 @@ let intro = null;	// the first run while it shows
 let updateReady = false;
 let GLOSS = gl.store();	// word explanations: their files come after the first board
 let glossFiles = [];
+let KN = new Map();	// Kopfnuss number -> puzzle: their files come after today's solve
+let KGLOSS = gl.store();	// the Kopfnüsse's word explanations, inside their files
+let knFiles = [];
+let knLoad = null;	// the files on their way, or here; null again after a failure
 
 /** a refused save is told once, and again only after a save worked in between */
 let refusalTold = false;
@@ -69,7 +75,7 @@ function persist() {
 	else ST.current[G.puzzle] = g.snapshot(G, now());
 	save();
 }
-const gameRecord = G => ({ id: G.id, puzzle: G.puzzle, date: G.date, startedAt: G.startedAt, replay: G.replay, solved: G.solved, final: G.final, active: G.active, found: G.found.length, of: Object.keys(G.p.targets).length, bonus: G.bonus, hints: g.HINTS - G.hints, events: G.events });
+const gameRecord = G => ({ id: G.id, puzzle: G.puzzle, date: G.date, ...(G.kopfnuss ? { kopfnuss: G.kopfnuss } : {}), startedAt: G.startedAt, replay: G.replay, solved: G.solved, final: G.final, active: G.active, found: G.found.length, of: Object.keys(G.p.targets).length, bonus: G.bonus, hints: g.hintsUsed(G), events: G.events });
 
 // ---------- puzzles, the site's config ----------
 async function loadPuzzles() {
@@ -83,7 +89,29 @@ async function loadPuzzles() {
 	DAYS = dayMap(batches.filter(Boolean));
 	BYID = new Map([...DAYS.values()].map(p => [p.id, p]));
 	glossFiles = (idx.batches || []).map(b => b.gloss).filter(f => typeof f === 'string' && f);
+	knFiles = (idx.batches || []).map(b => b.kopfnuss).filter(f => typeof f === 'string' && f);
 }
+/**
+ * The Kopfnüsse, once: after today's solve, or for one in the Archiv. All files or none: a file
+ * that fails leaves them out (the day's end screen as without them) and the next call tries again.
+ * @returns {Promise<boolean>} whether they are here
+ */
+function loadKopfnuss() {
+	if (!knLoad) knLoad = Promise.all(knFiles.map(f => fetch(`puzzles/${encodeURIComponent(f)}`, { cache: 'no-cache' })
+		.then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))))
+		.then(files => {
+			KN = kn.poolMap(files);
+			const st = gl.store();
+			for (const f of files) gl.add(st, { kind: 'wortnetz-gloss', words: kn.readPool(f).gloss });
+			KGLOSS = st;
+			return true;
+		}, err => { errorLog.add('kopfnuss', String(err && err.message || err)); knLoad = null; return false; });
+	return knLoad;
+}
+const todaySolved = () => { const p = DAYS.get(TODAY); return !!(p && ST.solves[p.id]); };
+const knSolved = () => rec.kopfnussSolves(ST);
+/** the Kopfnuss the card offers: the lowest number not solved */
+const knNext = () => { const s = knSolved(); return kn.next(KN, nr => s.has(nr), nr => !!ST.current[KN.get(nr).id]); };
 /**
  * The word explanations, after the first board is drawn: they are big and only a tap needs them.
  * Taken in the index's order once all are here; a file that fails leaves its words "not loaded",
@@ -241,27 +269,45 @@ function showView(v) {
 	offerUpdate();
 }
 const dayLabel = date => (date === TODAY ? shortDay(date) : `${shortDay(date)} · Archiv`);
+/** the header's words for a board: its day, or "Kopfnuss 5" */
+const boardLabel = p => (p.kopfnuss ? `Kopfnuss ${p.kopfnuss}` : dayLabel(p.date));
 
 // ---------- opening a day ----------
-function openDay(date, { fresh = false } = {}) {
+function openDay(date, o) {
 	const p = DAYS.get(date);
-	if (!p) return;
+	if (p) openPuzzle(p, o);
+}
+/** a Kopfnuss by number; its file may still be on its way */
+async function openKopfnuss(nr, o) {
+	if (!KN.has(nr) && !(await loadKopfnuss())) { toast('Kopfnuss nicht geladen. Später noch einmal.', { warn: true }); return; }
+	const p = KN.get(nr);
+	if (p) openPuzzle(p, o);
+}
+/** a board, a day's or a Kopfnuss: its unfinished game, its first solve's end, or a new game */
+function openPuzzle(p, { fresh = false } = {}) {
 	if (G && G.puzzle !== p.id) leaveGame();
 	day = p;
-	$('day').textContent = dayLabel(date);
+	$('day').textContent = boardLabel(p);
 	const snap = ST.current[p.id];
 	const solve = ST.solves[p.id];
 	if (!fresh && snap) {
 		// an unfinished game that can't go on is dropped: the day's board opens either way
 		let back = null;
-		try { back = g.restore(snap, p); if (back) showGame(back); } catch (err) { back = null; errorLog.add('restore', err && err.message); }
+		try {
+			back = g.restore(snap, p);
+			// a Kopfnuss on a new day: its hints are back
+			if (back && g.newHintDay(back, TODAY, now())) ST.current[p.id] = g.snapshot(back, now());
+			if (back) showGame(back);
+		} catch (err) { back = null; errorLog.add('restore', err && err.message); }
 		if (back) return;
 		errorLog.add('restore', `unfinished game of ${p.id} dropped`);
 		delete ST.current[p.id];
 		save();
 	}
 	if (!fresh && solve) { G = null; showStored(p, solve); return; }
-	showGame(g.newGame(p, { id: gameId(), replay: !!solve }));
+	const game = g.newGame(p, { id: gameId(), replay: !!solve });
+	g.newHintDay(game, TODAY);
+	showGame(game);
 }
 function showGame(game) {
 	G = game;
@@ -424,10 +470,12 @@ function solved() {
 	if (!done.replay && !ST.solves[done.puzzle]) {
 		const at = new Date();
 		const { ratio, ratioActive } = ratios(done.p, done.final, done.active);
+		// a Kopfnuss has no date: it never counts for the streak, and the factor leaves it out
 		const kept = rec.addSolve(ST, {
-			puzzle: done.puzzle, date: done.date, at: at.toISOString(), ms: done.final, active: done.active,
-			hints: g.HINTS - done.hints, tries: done.tries, found: done.found, foundAt: done.foundAt, bonus: done.bonus,
-			ratio, ratioActive, formula: FORMULA, factorBefore: pre, onTime: done.date === berlinDate(at),
+			puzzle: done.puzzle, at: at.toISOString(), ms: done.final, active: done.active,
+			hints: g.hintsUsed(done), tries: done.tries, found: done.found, foundAt: done.foundAt, bonus: done.bonus,
+			ratio, ratioActive, formula: FORMULA, factorBefore: pre,
+			...(done.kopfnuss ? { kopfnuss: done.kopfnuss } : { date: done.date, onTime: done.date === berlinDate(at) }),
 		});
 		// a first solve the records turn away: the day opens again after a reload, so the debug report says why
 		if (!kept) errorLog.add('solve', `first solve of ${done.puzzle} not kept (ms ${done.final}, active ${done.active})`);
@@ -437,7 +485,7 @@ function solved() {
 	save();
 	setTimeout(() => { if (G === done) showEnd({ ...solveView(done), factorBefore: pre }); }, 900);
 }
-const solveView = G => ({ p: G.p, date: G.date, found: G.found, foundAt: G.foundAt, bonus: G.bonus, hints: g.HINTS - G.hints, tries: G.tries, final: G.final, replay: G.replay });
+const solveView = G => ({ p: G.p, date: G.date, found: G.found, foundAt: G.foundAt, bonus: G.bonus, hints: g.hintsUsed(G), tries: G.tries, final: G.final, replay: G.replay });
 function showStored(p, s) {
 	// the factor from the solves before this one, by today's formula (the kept factorBefore may be an older formula's)
 	showEnd({ p, date: p.date, found: s.found, foundAt: s.foundAt, bonus: s.bonus || [], hints: s.hints || 0, tries: s.tries || 0, final: s.ms, stored: true, at: s.at, factorBefore: rec.factorNow(ST, puzzleOf, s.at) });
@@ -448,7 +496,7 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 function showEnd(e) {
 	showView('end');
 	endG = e;
-	$('day').textContent = dayLabel(e.date);
+	$('day').textContent = boardLabel(e.p);
 	const hide = ST.settings.hideTime;
 	const on = e.stored && e.at ? (() => { const d = berlinDate(new Date(e.at)); return `am ${+d.slice(8, 10)}.${+d.slice(5, 7)}.`; })() : '';
 	if (hide) {
@@ -459,17 +507,54 @@ function showEnd(e) {
 		$('eTime').textContent = fmt(e.final);
 	}
 	const s = rec.stats(ST), days = streak(s.onTime, TODAY);
-	$('eTiles').innerHTML = [[e.found.length, plural(e.found.length, 'Wort', 'Wörter')], [e.hints, plural(e.hints, 'Tipp', 'Tipps')], [days, plural(days, 'Tag Serie', 'Tage Serie')]].map(tileHtml).join('');
-	$('eFound').innerHTML = e.found.map(w => chipHtml(w, 'chip')).join('') + e.bonus.map(w => chipHtml(w, 'chip b')).join('');
+	const third = e.p.kopfnuss ? [s.kopfnuss, plural(s.kopfnuss, 'Kopfnuss', 'Kopfnüsse')] : [days, plural(days, 'Tag Serie', 'Tage Serie')];
+	$('eTiles').innerHTML = [[e.found.length, plural(e.found.length, 'Wort', 'Wörter')], [e.hints, plural(e.hints, 'Tipp', 'Tipps')], third].map(tileHtml).join('');
+	const rare = e.p.kopfnuss ? e.p.rare : '';
+	$('eFound').innerHTML = e.found.map(w => chipHtml(w, w === rare ? 'chip rare' : 'chip')).join('') + e.bonus.map(w => chipHtml(w, 'chip b')).join('');
+	rareCard(rare);
 	$('bShare').hidden = !!e.replay;	// a replay's time doesn't count: the line is the first solve's
-	const next = nextOpen(e.date);
-	$('bNext').hidden = !next;
-	$('bNext').dataset.date = next || '';
+	nextButton();
+	knCard();
+	// after today's solve the Kopfnüsse come; the card shows once they are here
+	if (todaySolved() && !KN.size) loadKopfnuss().then(ok => { if (ok && endG === e) { nextButton(); knCard(); } });
 	const ro = runOut(DAYS, TODAY);
 	$('eSoon').hidden = ro.state !== 'soon';
 	$('eSoon').textContent = ro.state === 'soon' ? soonText(ro) : '';
 	details();
 	scrollTo(0, 0);
+}
+/**
+ * Nächstes: after a day, the next open day; after a Kopfnuss, the next Kopfnuss (once today is
+ * solved: none before), else the next open day.
+ */
+function nextButton() {
+	const e = endG; if (!e) return;
+	const k = e.p.kopfnuss && todaySolved() ? knNext() : null;
+	const date = k && k.nr ? '' : nextOpen(e.date);
+	$('bNext').hidden = !(k && k.nr) && !date;
+	$('bNext').dataset.date = date || '';
+	$('bNext').dataset.kn = k && k.nr ? String(k.nr) : '';
+}
+/** the card under Archiv | Nächstes on a day's end screen, once today is solved and the Kopfnüsse are here */
+function knCard() {
+	const e = endG, c = $('eKn');
+	const k = e && !e.p.kopfnuss && todaySolved() ? knNext() : { state: 'none' };
+	c.hidden = k.state === 'none';
+	if (c.hidden) return;
+	$('eKnNr').textContent = k.nr ? `Nr. ${k.nr}` : '';
+	$('eKnText').textContent = k.state === 'done' ? 'Alle Kopfnüsse gelöst. Neue kommen mit dem nächsten Jahr.' : 'Ein dichtes Netz mit einem seltenen Wort.';
+	$('bKn').hidden = k.state === 'done';
+	$('bKn').textContent = k.state === 'resume' ? 'Weiterspielen' : 'Kopfnuss spielen';
+	$('bKn').dataset.kn = k.nr ? String(k.nr) : '';
+}
+/** a Kopfnuss's rare word: its meaning under the chips, open */
+function rareCard(w) {
+	const c = $('eRare');
+	c.hidden = !w;
+	if (!w) { c.replaceChildren(); return; }
+	const r = glossOf(w);
+	const head = r.state === 'ok' ? r.entries[0].lemma : w;
+	c.innerHTML = `<h3>Seltenes Wort</h3><div class="rw">${esc(head)}</div>${glossHtml(w)}`;
 }
 const soonText = ro => `Neue Rätsel kommen bald. Die jetzigen reichen bis zum ${longDate(ro.last)}.`;
 /** behind "Details", remembered open or shut: expected times, the table or timeline, Extrawörter, the counts, "Von vorn" */
@@ -543,15 +628,19 @@ function endWords() {
 	box.replaceChildren(legend, tl, axis);
 }
 $('eView').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; endView = b.dataset.v; endWords(); });
-$('bAgain').addEventListener('click', () => { if (endG) openDay(endG.date, { fresh: true }); });
-$('bNext').addEventListener('click', () => { const d = $('bNext').dataset.date; if (d) openDay(d); });
+$('bAgain').addEventListener('click', () => { if (endG) openPuzzle(endG.p, { fresh: true }); });
+$('bNext').addEventListener('click', () => {
+	const { date, kn: nr } = $('bNext').dataset;
+	if (nr) openKopfnuss(+nr); else if (date) openDay(date);
+});
+$('bKn').addEventListener('click', () => { const nr = +$('bKn').dataset.kn; if (nr) openKopfnuss(nr); });
 /**
  * Teilen: the day, the time and the hints, no word. On a phone the share sheet (as Backup's file:
  * the chat apps and Kopieren); elsewhere, or where the sheet fails, onto the clipboard.
  */
 $('bShare').addEventListener('click', async () => {
 	const e = endG; if (!e || e.replay) return;
-	const text = shareText({ date: e.date, ms: e.final, hints: e.hints, words: e.found.length, hideTime: ST.settings.hideTime, url: pageUrl(location.href) });
+	const text = shareText({ date: e.date, kopfnuss: e.p.kopfnuss, ms: e.final, hints: e.hints, words: e.found.length, hideTime: ST.settings.hideTime, url: pageUrl(location.href) });
 	if (matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
 		try { await navigator.share({ text }); return; } catch (err) {
 			if (err && err.name === 'AbortError') return;	// closed by the player
@@ -644,10 +733,17 @@ function openSheet(kind, word = '') {
 			const cur = day && day.id === p.id ? ' cur' : '';
 			return `<button class="day${cur}" type="button" data-day="${d}"><span><b>${shortDay(d)}</b> <small>· Rätsel ${puzzleNo(d)}</small></span><small class="${s ? 'ok' : ''}">${st}</small></button>`;
 		}).join('') || '<p class="note">Noch kein Tag erreicht.</p>'}</div>`;
+		// the Kopfnüsse solved, newest first: a tap opens one, as a day
+		const kns = [...knSolved()].reverse();
+		if (kns.length) h += `<h3 class="arch">Kopfnüsse</h3><div class="days">${kns.map(([nr, s]) => {
+			const cur = day && day.id === s.puzzle ? ' cur' : '';
+			return `<button class="day${cur}" type="button" data-kn="${nr}"><span><b>Nr. ${nr}</b></span><small class="ok">${ST.settings.hideTime ? 'gelöst' : `gelöst ${fmt(s.ms)}`}</small></button>`;
+		}).join('')}</div>`;
 	} else {
 		h = `<div class="top"><h2 id="sheetTitle">So geht's</h2>${close}</div>
 		<div class="group"><p class="text">Zieh den Finger über verbundene Buchstaben, mindestens 4. Oder tippe sie nacheinander an und den letzten noch einmal zum Abschicken. Jedes gefundene Wort macht Buchstaben und Linien frei, die kein anderes Wort mehr braucht.</p></div>
 		<div class="group"><p class="text">Ein echtes Wort, das nicht gesucht ist, zählt als Extrawort und nimmt 10 Sekunden von der Uhr. Jeden Tag ein Rätsel; verpasste Tage im Archiv (Kalender). Auf die Uhr tippen hält sie an.</p></div>
+		<div class="group"><p class="text">Nach dem Tagesrätsel wartet eine Kopfnuss: ein schweres Netz mit einem seltenen Wort, für alle dieselbe. Ihre Tipps gibt es jeden Tag neu. Sie zählt für „Gelöst“, nicht für die Serie und nicht für die erwartete Zeit.</p></div>
 		<button class="btn" type="button" data-act="example">Probierrätsel noch einmal</button>
 		<div class="group"><p class="text">Gespeichert wird nur auf diesem Gerät. Einstellungen, Backup sichert deine Lösungen als Datei.</p></div>
 		<div class="group"><p class="text">wortnetz ist eine deutsche Version von <a href="${ORIGINAL}" target="_blank" rel="noopener noreferrer nofollow">Zanagrams</a>, einem englischen Worträtsel von PZL games. Danke für die Idee! wortnetz ist ein Hobbyprojekt und nicht mit PZL games verbunden.</p></div>
@@ -718,7 +814,7 @@ function importBackup(b) {
 function reopen() {
 	showClock();
 	// a game in progress stays as it is; a fresh board or an end screen shows the day anew
-	if (day && (!G || !G.startedAt || G.solved || endG)) openDay(day.date);
+	if (day && (!G || !G.startedAt || G.solved || endG)) openPuzzle(day);
 }
 
 // ---------- the debug report ----------
@@ -738,6 +834,7 @@ async function debugReport() {
 			showing: { date: day ? day.date : null, puzzle: day ? day.id : null, view, rotation: rot, paused: G ? G.pausedBy : null },
 			settings: ST.settings,
 			intro: ST.intro,
+			kopfnuss: { files: knFiles, loaded: KN.size, next: KN.size ? knNext() : null, solved: [...knSolved().keys()] },
 			batch: { days: DAYS.size, first: [...DAYS.keys()][0] || null, last: [...DAYS.keys()].at(-1) || null, runOut: runOut(DAYS, TODAY).state },
 			stats: { ...rec.stats(ST), onTime: [...rec.stats(ST).onTime] },
 			factor: { formula: FORMULA, now: rec.factorNow(ST, puzzleOf), fromActive: rec.factorNow(ST, puzzleOf, null, 'ratioActive'), ratios: solves.map(s => ({ puzzle: s.puzzle, ...rec.ratiosNow(s, puzzleOf), kept: { ratio: s.ratio, ratioActive: s.ratioActive, formula: s.formula ?? 2 } })) },
@@ -803,8 +900,15 @@ function offerUpdate() {
 // ---------- word explanations ----------
 let glossSheet = '';	// the word the sheet explains, '' when it shows something else or is shut
 /** a word's explanation: base forms, numbered meanings, the source; or why there is none */
+/** a word's explanation: a Kopfnuss's own first (its file has them), then the days' */
+function glossOf(word) {
+	const a = gl.lookup(KGLOSS, word);
+	if (a.state === 'ok') return a;
+	const b = gl.lookup(GLOSS, word);
+	return b.state === 'ok' || !(day && day.kopfnuss) ? b : a;
+}
 function glossHtml(word) {
-	const r = gl.lookup(GLOSS, word);
+	const r = glossOf(word);
 	if (r.state !== 'ok') return `<div class="gloss"><p class="note">${esc(gl.TEXT[r.state])}</p></div>`;
 	const link = (href, t) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer nofollow">${esc(t)}</a>`;
 	return `<div class="gloss">${r.entries.map(e => `${e.head ? `<h3>${esc(e.head)}</h3>` : ''}<ul>${e.senses
@@ -836,6 +940,7 @@ function refreshGloss() {
 	}
 	const c = document.querySelector('.gcard');
 	if (c) c.innerHTML = `<h3>${esc(c.dataset.word)}</h3>${glossHtml(c.dataset.word)}`;
+	if (endG && endG.p.kopfnuss) rareCard(endG.p.rare);
 }
 
 const RELEASE = 'wortnetz.release';
@@ -855,6 +960,7 @@ document.addEventListener('click', e => {
 	if (b.dataset.open) { openSheet(b.dataset.open); return; }
 	if (b.hasAttribute('data-close')) { closeSheet(); offerUpdate(); return; }
 	if (b.dataset.day) { $('scrim').hidden = true; sheetPaused = false; openDay(b.dataset.day); return; }
+	if (b.dataset.kn && b.classList.contains('day')) { $('scrim').hidden = true; sheetPaused = false; openKopfnuss(+b.dataset.kn); return; }
 	const act = b.dataset.act;
 	if (act === 'export') { doExport().catch(err => toast(`Export fehlgeschlagen: ${err.message}`, { warn: true })); }
 	else if (act === 'import') { $('fImport').click(); }
@@ -876,7 +982,7 @@ document.addEventListener('click', e => {
 			if (was === 'end' && endG) showView('end');
 			else if (was === 'over') showView('over');
 			else { showView('play'); draw(); render(); hintBar(); }
-			if (day) $('day').textContent = dayLabel(day.date); else $('day').textContent = shortDay(TODAY);
+			if (day) $('day').textContent = boardLabel(day); else $('day').textContent = shortDay(TODAY);
 			if (paused && G && G.pausedBy === 'menu') resume();
 		});
 	}
@@ -941,6 +1047,7 @@ else framed();
 // for tools/ui-check.mjs: the page's own functions, read-only use
 window.__wortnetz = {
 	state: () => ST, game: () => G, today: () => TODAY, view: () => view, intro: () => intro,
+	kopfnuss: () => ({ loaded: KN.size, next: KN.size ? knNext() : null }),
 	gloss: () => ({ files: GLOSS.files, done: GLOSS.done, failed: GLOSS.failed, words: GLOSS.words.size }),
 	/** a tile's centre in page coordinates, as drawn now (rotation included) */
 	tileXY(i) { const [x, y] = XY(i); const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(svg.getScreenCTM()); return [q.x, q.y]; },

@@ -7,6 +7,10 @@
 // time / formula) are kept with it, with the formula they were taken against. The factor is
 // taken anew from each solve's time and puzzle, so a new formula doesn't mix with the ratios of
 // an old one; a backup needs nothing else to bring it back.
+//
+// A Kopfnuss (an extra board, numbered, no date) is a solve like a day's, with its number in
+// "kopfnuss": it counts for Gelöst and Gespielt, never for the factor (its ratios are kept all
+// the same) nor the streak (that goes by date).
 
 import { factorOf, ratios, FORMULA } from './timing.js';
 
@@ -116,6 +120,7 @@ export function cleanSolve(x) {
 		if (f !== undefined && n !== undefined) out.factorBefore = { f, n };
 	}
 	if (typeof x.onTime === 'boolean') out.onTime = x.onTime;
+	{ const v = num(x.kopfnuss, 1, 9999); if (v !== undefined && Number.isInteger(v)) out.kopfnuss = v; }
 	return out;
 }
 
@@ -171,7 +176,7 @@ export function ratiosNow(s, puzzleOf) {
  */
 export function factorNow(st, puzzleOf, before, key = 'ratio') {
 	const b = before ? Date.parse(before) : Infinity;
-	return factorOf(solvesInOrder(st).filter(s => Date.parse(s.at) < b).map(s => ratiosNow(s, puzzleOf)[key]));
+	return factorOf(solvesInOrder(st).filter(s => !s.kopfnuss && Date.parse(s.at) < b).map(s => ratiosNow(s, puzzleOf)[key]));
 }
 
 /**
@@ -195,10 +200,18 @@ export function keepGame(st, rec) {
 	if (st.games.length > GAMES_MAX) st.games = st.games.slice(-GAMES_MAX);
 }
 
-/** "Gespielt", "Gelöst", the streak's dates */
+/** "Gespielt", "Gelöst", the streak's dates (days' solves only), the Kopfnüsse solved */
 export function stats(st) {
-	const onTime = new Set(Object.values(st.solves).filter(s => s.onTime && s.date).map(s => s.date));
-	return { played: new Set([...Object.keys(st.started), ...Object.keys(st.solves)]).size, solved: Object.keys(st.solves).length, onTime };
+	const all = Object.values(st.solves);
+	const onTime = new Set(all.filter(s => s.onTime && s.date && !s.kopfnuss).map(s => s.date));
+	return { played: new Set([...Object.keys(st.started), ...Object.keys(st.solves)]).size, solved: all.length, onTime, kopfnuss: all.filter(s => s.kopfnuss).length };
+}
+
+/** the Kopfnüsse solved: number -> solve, by number */
+export function kopfnussSolves(st) {
+	const m = new Map();
+	for (const s of Object.values(st.solves)) if (s.kopfnuss && !m.has(s.kopfnuss)) m.set(s.kopfnuss, s);
+	return new Map([...m].sort((a, b) => a[0] - b[0]));
 }
 
 /** solves not in any backup file yet (the debug report; 0.1 showed a dot on Backup, 0.2 doesn't) */
