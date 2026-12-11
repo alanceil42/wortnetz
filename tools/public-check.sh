@@ -112,7 +112,7 @@ else
 			while IFS= read -r f; do
 				git cat-file -e "$c:$f" 2>/dev/null || continue	# deleted there
 				grep -Iq . < <(git show "$c:$f") || continue	# binary or empty (no pipe: pipefail)
-				case "$f" in puzzles/gloss-*.json) scan "$c:$f" dict ;; *) scan "$c:$f" ;; esac \
+				case "$f" in puzzles/gloss-*.json|puzzles/kopfnuss-*.json) scan "$c:$f" dict ;; *) scan "$c:$f" ;; esac \
 					< <(git show "$c:$f")
 			done < <(git diff-tree --no-commit-id --name-only -r --root "$c" | grep -v '^vendor/' || true)
 		done
