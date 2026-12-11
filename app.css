@@ -87,6 +87,11 @@ svg.i { width: calc(22 * var(--k)); height: calc(22 * var(--k)); stroke: current
 .badge.zero { background: var(--line); color: var(--muted); }
 /* "Überspringen" grows only to 18 px: beside the name it must fit 390 px at the largest text */
 .hdr .skip { min-height: calc(36 * var(--k)); font-size: min(calc(14 * var(--t)), 18px); flex: none; white-space: nowrap; }
+/* a Kopfnuss's Überspringen on a phone: the logo alone, so "Kopfnuss 12" stays whole; with larger
+   text the buttons wrap to a second row rather than cut it */
+@media (max-width: 600px) { .hdr.kskip .name h1 { display: none; } }
+.hdr.kskip { flex-wrap: wrap; justify-content: flex-end; }
+.hdr.kskip .name, .hdr.kskip .name small { flex-shrink: 0; min-width: auto; overflow: visible; }
 
 /* game bar: archive, clock, rotate, hint */
 .gbar { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px; }
@@ -278,8 +283,6 @@ td.n { color: var(--muted); width: 1.5em; }
 .kbtn { border-color: var(--accent); color: var(--accent); }
 .kbtns { display: flex; gap: 10px; }
 .kbtns .btn { flex: 1; }
-.kbtns .btn:disabled { opacity: 0.45; }
-.kcard .knote { color: var(--muted); font-size: calc(14 * var(--t)); }
 .sheet h3.arch { margin: 4px 0 -8px; font-size: calc(13 * var(--t)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
 #end .gcard > h3 { margin: 0 0 4px; font-size: calc(16 * var(--t)); letter-spacing: .04em; color: var(--ink); text-transform: none; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }

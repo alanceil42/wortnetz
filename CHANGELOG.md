@@ -9,8 +9,8 @@ that are not released yet collect under "Unreleased".
 
 - Kopfnüsse: after today's puzzle, a numbered hard extra board, the same for everyone, with one
   rare word whose meaning the end screen shows. One at a time, its hints back each day; it counts
-  for Gelöst, not for the streak or the expected times. One skip a day; skipped and solved ones in
-  the Archiv. The backup file carries the Kopfnuss number with its solve, and the skips.
+  for Gelöst, not for the streak or the expected times. One skip a day, "Überspringen" at the
+  top while you play; skipped and solved ones in the Archiv. The backup file carries the Kopfnuss number with its solve, and the skips.
 
 ## 0.6.1 - 2026-12-10
 

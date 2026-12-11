@@ -268,6 +268,7 @@ function showView(v) {
 	document.querySelectorAll('.hdr > [data-open]').forEach(b => { b.hidden = inIntro; });
 	if (!inIntro) $('bSkip').hidden = true;
 	if (v !== 'end') endG = null;
+	knSkipBtn();
 	offerUpdate();
 }
 const dayLabel = date => (date === TODAY ? shortDay(date) : `${shortDay(date)} · Archiv`);
@@ -546,13 +547,16 @@ function knCard() {
 	$('eKnNr').textContent = k.nr ? `Nr. ${k.nr}` : '';
 	$('eKnText').textContent = k.state === 'done' ? 'Alle Kopfnüsse gelöst. Neue kommen mit dem nächsten Jahr.'
 		: k.state === 'rest' ? 'Die übrigen Kopfnüsse sind übersprungen. Im Archiv kannst du sie lösen.' : 'Ein dichtes Netz mit einem seltenen Wort.';
-	const open = k.state === 'play' || k.state === 'resume', skip = open && knCanSkip();
-	$('eKnBtns').hidden = !open;
+	$('eKnBtns').hidden = k.state !== 'play' && k.state !== 'resume';
 	$('bKn').textContent = k.state === 'resume' ? 'Weiterspielen' : 'Kopfnuss spielen';
 	$('bKn').dataset.kn = k.nr ? String(k.nr) : '';
-	$('bKnSkip').disabled = !skip;
-	$('bKnSkip').dataset.kn = k.nr ? String(k.nr) : '';
-	$('eKnSkip').hidden = !open || skip;
+}
+/** Überspringen in the header while an unsolved Kopfnuss is played: the choice comes during play;
+ * hidden once today's skip is used */
+function knSkipBtn() {
+	const nr = view === 'play' && G && !G.solved && !G.replay && day && day.kopfnuss;
+	$('bKnSkip').hidden = !(nr && !ST.skipped[nr] && knCanSkip());
+	document.querySelector('.hdr').classList.toggle('kskip', !$('bKnSkip').hidden);
 }
 /** a Kopfnuss's rare word: its meaning under the chips, open */
 function rareCard(w) {
@@ -641,13 +645,17 @@ $('bNext').addEventListener('click', () => {
 	if (nr) openKopfnuss(+nr); else if (date) openDay(date);
 });
 $('bKn').addEventListener('click', () => { const nr = +$('bKn').dataset.kn; if (nr) openKopfnuss(nr); });
-// one skip a day: at once, Rückgängig in the toast (no dialog); the skipped one stays in the Archiv
+// one skip a day, during play: at once, the next Kopfnuss opens (none left: today's end), Rückgängig
+// in the toast (no dialog) brings the skipped one back as it was; the skipped one stays in the Archiv
 $('bKnSkip').addEventListener('click', () => {
-	const nr = +$('bKnSkip').dataset.kn;
-	if (!nr || !knCanSkip()) return;
+	const nr = day && day.kopfnuss;
+	if (!nr || !G || G.solved || !knCanSkip()) return;
+	leaveGame();
 	const undo = rec.skipKopfnuss(ST, nr);
-	save(); nextButton(); knCard();
-	toast(`Kopfnuss ${nr} übersprungen.`, { action: { label: 'Rückgängig', run: () => { undo(); save(); nextButton(); knCard(); } } });
+	save();
+	const k = knNext();
+	if (k.nr) openKopfnuss(k.nr); else openToday();
+	toast(`Kopfnuss ${nr} übersprungen.`, { action: { label: 'Rückgängig', run: () => { undo(); save(); openKopfnuss(nr); } } });
 });
 /**
  * Teilen: the day, the time and the hints, no word. On a phone the share sheet (as Backup's file:
@@ -855,7 +863,7 @@ async function debugReport() {
 			kopfnuss: { files: knFiles, loaded: KN.size, next: KN.size ? knNext() : null, solved: [...knSolved().keys()], skipped: ST.skipped, canSkip: knCanSkip() },
 			batch: { days: DAYS.size, first: [...DAYS.keys()][0] || null, last: [...DAYS.keys()].at(-1) || null, runOut: runOut(DAYS, TODAY).state },
 			stats: { ...rec.stats(ST), onTime: [...rec.stats(ST).onTime] },
-			factor: { formula: FORMULA, now: rec.factorNow(ST, puzzleOf), fromActive: rec.factorNow(ST, puzzleOf, null, 'ratioActive'), ratios: solves.map(s => ({ puzzle: s.puzzle, ...rec.ratiosNow(s, puzzleOf), kept: { ratio: s.ratio, ratioActive: s.ratioActive, formula: s.formula ?? 2 } })) },
+			factor: { formula: FORMULA, now: rec.factorNow(ST, puzzleOf), fromActive: rec.factorNow(ST, puzzleOf, null, 'ratioActive'), ratios: solves.map(s => ({ puzzle: s.puzzle, ...(s.kopfnuss ? { kopfnuss: s.kopfnuss } : {}), ...rec.ratiosNow(s, puzzleOf), kept: { ratio: s.ratio, ratioActive: s.ratioActive, formula: s.formula ?? 2 } })) },
 			solves,
 			// every word the list didn't know: what 0.1's claim button sent
 			rejected: pick('word').filter(e => e.res === 'invalid').map(({ game, puzzle, w, t }) => ({ game, puzzle, w, t })),

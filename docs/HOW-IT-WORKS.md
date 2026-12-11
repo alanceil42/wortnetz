@@ -55,8 +55,8 @@ after it, the page says so instead of a board, and the archive still plays.
 After today's solve the page loads the **Kopfnüsse** (puzzles/kopfnuss-<start>.json, named in the
 batch's index entry; src/core/kopfnuss.js): numbered hard extra boards, the same for everyone, one
 at a time from Nr. 1. An unsolved one resumes from the end screen's card; its hints come back on
-each new day, and the ones used before still count. One skip a (Berlin) day passes one by; it
-stays in the archive, playable, and counts for nothing.
+each new day, and the ones used before still count. One skip a (Berlin) day, in the header during
+play, passes one by and opens the next; it stays in the archive, playable, and counts for nothing.
 
 ## What is kept (src/core/records.js, src/ui/store.js)
 
@@ -128,7 +128,8 @@ the German Wiktionary's dump as wiktextract reads it: a word's own entry, else t
 is listed under; no names, no vulgar meanings, derogatory ones only when nothing else is left.
 gen.py reruns it for a new or changed batch, and check.py fails when the two drift apart.
 
-`gen.py --kopfnuss N` writes a batch's Kopfnuss pool: for each rare word (a simple noun under the
-target floor, its own Wiktionary entry a noun with a meaning, nothing derogatory, not in
-kopfnuss-skip.txt), in an order from the batch's seed, the first board with it placed second that
-is hard (over the cap, 21 lines or more); numbers run on across pools, no rare word twice.
+`gen.py --kopfnuss N` writes a batch's Kopfnuss pool: for each rare word (a simple noun under
+KN_ZIPF, its own Wiktionary entry a noun with a meaning, nothing derogatory, no member of a people
+or a faith, not in kopfnuss-skip.txt), in an order from the batch's seed, the first board with it
+placed second that is hard (over KN_CAP, 21 or 22 lines); numbers run on across pools, no rare word
+twice.
