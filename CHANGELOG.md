@@ -7,10 +7,22 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
-- Kopfnüsse: after today's puzzle, a numbered hard extra board, the same for everyone, with one
-  rare word whose meaning the end screen shows. One at a time, its hints back each day; it counts
-  for Gelöst, not for the streak or the expected times. One skip a day, "Überspringen" at the
-  top while you play; skipped and solved ones in the Archiv. The backup file carries the Kopfnuss number with its solve, and the skips.
+## 0.7 - 2026-12-11
+
+Kopfnüsse: hard extra boards, each with a rare word to learn.
+
+- After today's puzzle the end screen offers a Kopfnuss: a numbered hard extra board, the same
+  for everyone, with one rare word. Once it is solved, the end screen explains that word. Nr. 2
+  comes after Nr. 1, and so on.
+- One at a time: a started Kopfnuss waits until it is solved. Its hints come back each day, and
+  the words found and the time are kept.
+- One skip a day: "Überspringen" at the top while you play opens the next one, and "Rückgängig"
+  brings the skipped one back. Solved and skipped Kopfnüsse are in the Archiv, where a skipped
+  one can be played at any time.
+- A Kopfnuss counts for Gelöst, not for the streak or the expected times. Teilen works as on a
+  day.
+- The backup file carries the Kopfnuss number with its solve, and the skips. Older backup files
+  still read.
 
 ## 0.6.1 - 2026-12-10
 
