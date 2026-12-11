@@ -45,12 +45,13 @@ test('the list names every file index.html and the manifest point at', () => {
 	for (const r of [...refs, ...man, 'puzzles/index.json', 'config.json']) assert.ok(FILES.includes(r), `missing in sw.js: ${r}`);
 });
 
-test('install takes every batch and its word explanations from the index', () => {
+test('install takes every batch, its word explanations and its Kopfnüsse from the index', () => {
 	const inst = sw.slice(sw.indexOf('async function install'), sw.indexOf("self.addEventListener('install'"));
-	assert.match(inst, /flatMap\(b => \[b\.file, b\.gloss\]\)/);
+	assert.match(inst, /flatMap\(b => \[b\.file, b\.gloss, b\.kopfnuss\]\)/);
 	assert.match(inst, /\.filter\(f => typeof f === 'string' && f\)/, 'an index without gloss fields still installs');
 	const idx = JSON.parse(read('puzzles/index.json'));
 	for (const b of idx.batches) assert.ok(existsSync(join(root, 'puzzles', b.gloss)), `${b.file}: its gloss file ${b.gloss}`);
+	for (const b of idx.batches) if (b.kopfnuss) assert.ok(existsSync(join(root, 'puzzles', b.kopfnuss)), `${b.file}: its Kopfnuss file ${b.kopfnuss}`);
 });
 
 test('one cache per release: the commit from git archive, our prefix only', () => {

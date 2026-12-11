@@ -52,4 +52,10 @@ test('dictionary text skips the terms, not the addresses', () => {
 		0);
 	const r = run([j('{"X":[["x","",["see 192', '.168.0.1"]]]}')], 'puzzles/gloss-2026-01-01.json');
 	assert.equal(r.status, 1, r.stdout);
+	// a Kopfnuss pool carries its own explanations: the same
+	assert.equal(run([j('{"gloss":{"ERIKA":[["Erika","Substantiv",["[1] Heidekraut, A', '12"]]]}}')], 'puzzles/kopfnuss-2026-01-01.json').status,
+		0);
+	assert.equal(run([j('{"gloss":{"X":[["x","",["see 192', '.168.0.1"]]]}}')], 'puzzles/kopfnuss-2026-01-01.json').status, 1);
+	// a batch is no dictionary: the terms hold
+	assert.equal(run([j('{"ERIKA":"A', '12"}')], 'puzzles/batch-2026-01-01.json').status, 1);
 });

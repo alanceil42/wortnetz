@@ -8,6 +8,8 @@
 #	                                                            a list fix; the other days stay)
 #	python3 gen/gen.py --rebonus                                every day's bonus list by today's
 #	                                                            lists, boards unchanged
+#	python3 gen/gen.py --kopfnuss 60 [--batch batch-2026-11-30.json]   the batch's Kopfnuss pool:
+#	                                                            hard extra boards, one rare word each
 #
 # What changed for 0.2 (generator 4):
 # - a board is the best of MAX_TRIES tries, no wall time: a seed always gives the same board
@@ -25,6 +27,11 @@
 # 0.5: no board over HARD_CAP by the page's expected time (draft3): busy boards were the slow days
 # 0.6: word explanations: --redo, --rebonus and a new batch end with gloss.py for the batches they
 #   wrote (needs the Wiktionary dump in --data)
+# 0.7: --kopfnuss: a pool of hard extra boards per batch, each with one rare noun whose meaning
+#   the page shows at the end (puzzles/kopfnuss-<start>.json, its explanations inside);
+#   kopfnuss-skip.txt keeps words out (peoples, nations, followers of a faith); after the first
+#   two on a test instance went too easy: rarer words (under KN_ZIPF, the name test lifted: the
+#   meaning's "Substantiv" keeps names out), over KN_CAP, KN_LINES to KN_MAXLINES lines
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -241,7 +248,7 @@ def family(w):
 
 def load(data):
 	"""the lexicon and the word lists; data is the folder with lexicon.tsv and friends"""
-	global DATA, NAMES, STOP, BAD, EXACT, NOUNS, LOWS, ALLOW, LEMMA, PLURAL, TARGET, PRE, POOL, POOL_CUM, SEEDS, THEMES, THEME
+	global DATA, NAMES, STOP, BAD, EXACT, NOUNS, LOWS, ALLOW, KN_SKIP, LEMMA, PLURAL, TARGET, PRE, POOL, POOL_CUM, SEEDS, THEMES, THEME
 	DATA = data
 	for need in ('lexicon.tsv', 'nounstems.txt', 'lowstems.txt', 'nouns.tsv', 'disallow.txt', 'disallow-exact.txt'):
 		if not os.path.exists(os.path.join(data, need)):
@@ -251,6 +258,7 @@ def load(data):
 	BAD = wordfile(os.path.join(data, 'disallow.txt'))       # vulgar or slur: no word, nor any word starting with it
 	EXACT = wordfile(os.path.join(data, 'disallow-exact.txt'))   # the same, this word only (ASSI, not ASSISTENT)
 	ALLOW = wordfile(os.path.join(HERE, 'allow.txt'))   # bonus words the lexicon lacks
+	KN_SKIP = wordfile(os.path.join(HERE, 'kopfnuss-skip.txt'))   # never a Kopfnuss's rare word
 	NOUNS = wordfile(os.path.join(data, 'nounstems.txt'))
 	LOWS = wordfile(os.path.join(data, 'lowstems.txt'))
 	LEMMA, PLURAL, wnames = set(), set(), set()
@@ -436,13 +444,22 @@ def fill_pick(rng):
 	return rng.choices(POOL, cum_weights=POOL_CUM)[0]
 
 
-def build(rng, seed):
+def build(rng, seed, second=None):
+	"""a board grown from seed, filled with pool words; second: a word placed right after the
+	seed, sharing at least one of its letters (a Kopfnuss's rare word)"""
 	letters = [None] * (N * N); edges = set(); placed = []
 	p = placements(seed, letters, edges, False, rng)
 	if not p: return None
 	path = p[0][3]
 	for i, ch in zip(path, seed): letters[i] = ch
 	edges |= {E(a, b) for a, b in zip(path, path[1:])}; placed.append(seed)
+	if second:
+		p = [x for x in placements(second, letters, edges, True, rng) if x[1] >= 1]
+		if not p: return None
+		p.sort(key=lambda x: (-x[0], -x[2], rng.random()))
+		path = p[0][3]
+		for i, ch in zip(path, second): letters[i] = ch
+		edges |= {E(a, b) for a, b in zip(path, path[1:])}; placed.append(second)
 	tries = 0
 	while None in letters and tries < 3000:
 		tries += 1
@@ -771,6 +788,123 @@ def redo(a, dates):
 	glosses(a, [fn])
 
 
+# ---------- Kopfnüsse: hard extra boards, each with one rare word ----------
+KN_COUNT = 60        # Kopfnüsse per year batch
+KN_TRIES = 2000      # tries per rare word; the first hard board is taken
+KN_LINES = 21        # a Kopfnuss has KN_LINES to KN_MAXLINES lines (more get frustrating), and
+KN_MAXLINES = 22     # draft3 over KN_CAP
+KN_CAP = 350         # s: a fair share of the rare words still finds such a board (about 60 %)
+KN_ZIPF = 1.5        # a rare word is under this Zipf: the first pool's words, just under the
+                     # target floor, were too easy
+KN_PEOPLE = re.compile(r'^(?:\[[^\]]*\] )?(?:Staatsbürger|Einwohner|Bewohner|Angehörige|Anhänger)|anhängt|Volksstamm|^(?:\[[^\]]*\] )?Person, die aus .* stammt')
+
+
+def rare_ok(w, skip=True):
+	"""a rare word for a Kopfnuss by the lexicon: a simple noun of 4-9 letters that the frequency
+	list has but under KN_ZIPF, and nothing that keeps a word off the boards; not in
+	kopfnuss-skip.txt (skip=False ignores it). Its meaning is the other half (rare_gloss_ok): no
+	name test here, most rare nouns have a name's inflection flags, and a name has no "Substantiv"."""
+	if w not in LEX or not 4 <= len(w) <= 9 or w in TARGET or skip and w in KN_SKIP: return False
+	z = LEX[w][0]
+	return 0 < z < KN_ZIPF and w in NOUNS and form_ok(w) and not bad(w) and w not in STOP
+
+
+def rare_gloss_ok(w, expl):
+	"""its explanation (gloss.py's form, after gloss-fix.txt): the first entry the word's own and a
+	noun, with a meaning; nothing marked derogatory; not the member of a people, a nation or a
+	faith (KN_PEOPLE on the first meaning: they teach little as the one word to learn)"""
+	import gloss
+	if not expl or gloss.key(expl[0][0]) != w or expl[0][1] != 'Substantiv' or not expl[0][2]: return False
+	if KN_PEOPLE.search(expl[0][2][0]): return False
+	return not any('abwertend' in m for e in expl for m in e[2])
+
+
+def kn_files(out):
+	"""every Kopfnuss pool in out: [(file name, pool)] by its batch's start"""
+	res = []
+	for fn in sorted(os.listdir(out)):
+		if re.fullmatch(r'kopfnuss-\d{4}-\d{2}-\d{2}\.json', fn):
+			with open(os.path.join(out, fn), encoding='utf-8') as f:
+				res.append((fn, json.load(f)))
+	return res
+
+
+def kn_board(rare, seed):
+	"""the first hard board with rare placed second, in at most KN_TRIES tries: 12-16 targets
+	(every target word of the lexicon on it, and rare), all 16 letters, one target of 7+, KN_LINES to
+	KN_MAXLINES lines, the page's expected time over KN_CAP. None when there is none."""
+	rng = random.Random(seed)
+	for t in range(KN_TRIES):
+		b = build(rng, rng.choice(SEEDS), rare)
+		if not b: continue
+		letters, edges = b
+		edges, targets, bonus, nodes = evaluate(letters, edges, {rare})
+		if rare not in targets or len(nodes) < N * N or not 12 <= len(targets) <= 16: continue
+		if max(len(w) for w in targets) < 7 or not KN_LINES <= len(edges) <= KN_MAXLINES: continue
+		if draft3(edges, targets) <= KN_CAP: continue
+		bonus = bonus_words(letters, edges, targets, bonus)
+		return {
+			'id': board_id(letters, edges), 'seed': seed, 'tries': t + 1, 'rare': rare,
+			'headline': max(targets, key=lambda w: (len(w), w)),
+			'letters': letters, 'edges': sorted(list(e) for e in edges),
+			'targets': {w: {'z': round(LEX[w][0], 2), 'fam': family(w), 'paths': p} for w, p in sorted(targets.items())},
+			'bonus': sorted(bonus),
+		}
+	return None
+
+
+def kopfnuss(a, count):
+	"""the Kopfnuss pool of a batch (--batch, default the last): puzzles/kopfnuss-<start>.json with
+	count boards, numbered on from the pools of earlier batches; the rare words in an order from the
+	batch's seed, none of another pool's; the file's word explanations by gloss.py, and the batch's
+	index entry names it ("kopfnuss"). A second run writes the same bytes."""
+	import gloss
+	all_b = batches(a.out)
+	if not all_b: sys.exit('gen.py --kopfnuss: no batch in --out')
+	fn, batch = next(((f, b) for f, b in all_b if f == a.batch), (None, None)) if a.batch else all_b[-1]
+	if not fn: sys.exit(f'gen.py --kopfnuss: no {a.batch} in --out')
+	start = batch['start']
+	name = f'kopfnuss-{start}.json'
+	others = [(f, p) for f, p in kn_files(a.out) if f != name]
+	used = {b['rare'] for f, p in others for b in p['boards']}
+	first = 1 + sum(len(p['boards']) for f, p in others if p.get('start', '') < start)
+	if any(p.get('start', '') > start for f, p in others):
+		sys.exit('gen.py --kopfnuss: a later batch has a pool already; its numbers would clash')
+	cand = sorted(w for w in LEX if rare_ok(w, skip=False) and w not in used)
+	expl, _ = gloss.build(set(cand), a.data)
+	gloss.apply_fixes(expl, gloss.fixes(os.path.join(HERE, 'gloss-fix.txt')))
+	words = [w for w in cand if rare_gloss_ok(w, expl[w])]
+	random.Random(f"{batch['seed']}-kopfnuss-{start}").shuffle(words)
+	# kopfnuss-skip.txt after the shuffle: a word put on it leaves the other words' order, and
+	# with it their boards, as they were
+	words = [w for w in words if rare_ok(w)]
+	print(f'{len(cand)} rare nouns, {len(words)} with a meaning', flush=True)
+	boards = []
+	for w in words:
+		if len(boards) >= count: break
+		seed = int(hashlib.sha1(f"{batch['seed']}-kopfnuss-{w}".encode()).hexdigest()[:8], 16)
+		b = kn_board(w, seed)
+		if not b:
+			print(f'{w}: no hard board in {KN_TRIES} tries', flush=True); continue
+		tries = b.pop('tries')
+		b['nr'] = first + len(boards)
+		boards.append(b)
+		print(f"Nr. {b['nr']} {b['id']} {w}: {len(b['targets'])} targets, {len(b['edges'])} lines, "
+			f"{draft3({tuple(e) for e in b['edges']}, {x: t['paths'] for x, t in b['targets'].items()}):.0f} s, "
+			f"{tries} tries", flush=True)
+	if len(boards) < count: sys.exit(f'gen.py --kopfnuss: only {len(boards)} of {count} boards; the rare words ran out')
+	write_json(os.path.join(a.out, name), {'v': 1, 'kind': 'wortnetz-kopfnuss', 'batch': fn, 'start': start,
+		'first': first, 'boards': boards, 'source': gloss.SOURCE, 'license': gloss.LICENSE, 'gloss': {}},
+		separators=(',', ':'))
+	ipath = os.path.join(a.out, 'index.json')
+	idx = json.load(open(ipath, encoding='utf-8'))
+	for i in idx['batches']:
+		if i['file'] == fn: i['kopfnuss'] = name
+	write_json(ipath, idx, indent='\t')
+	print('wrote', name, 'and index.json', flush=True)
+	glosses(a, [fn])     # the pool's explanations, with its batch's
+
+
 def glosses(a, files):
 	"""the word explanations of the batches just written (gloss.py), so they never lag behind"""
 	import gloss
@@ -795,6 +929,8 @@ def main():
 	ap.add_argument('--theme', help="the probe's theme group (default: one picked by the seed)")
 	ap.add_argument('--redo', help='YYYY-MM-DD,...: new boards for these days only, in their batch')
 	ap.add_argument('--rebonus', action='store_true', help="every day's bonus list by today's rules, boards unchanged")
+	ap.add_argument('--kopfnuss', type=int, metavar='N', help=f'the Kopfnuss pool of a batch: N boards (a year: {KN_COUNT})')
+	ap.add_argument('--batch', help='with --kopfnuss: the batch file (default: the last)')
 	a = ap.parse_args()
 	load(a.data)
 	sys.path.insert(0, HERE)
@@ -805,6 +941,9 @@ def main():
 		return
 	if a.rebonus:
 		rebonus(a)
+		return
+	if a.kopfnuss:
+		kopfnuss(a, a.kopfnuss)
 		return
 	if a.board is not None:
 		groups = [g for g in THEMES if len(g[2]) >= 2]
@@ -894,11 +1033,12 @@ def main():
 			json.dump(batch, f, ensure_ascii=False, separators=(',', ':'))
 	os.replace(out + '.part', out)
 	# the index the page reads: every batch file in the folder, by start date
-	# (an earlier batch keeps its explanations: its gloss file still covers the days kept)
+	# (an earlier batch keeps its explanations: its gloss file still covers the days kept; and its
+	# Kopfnuss pool)
 	ipath = os.path.join(a.out, 'index.json')
 	old = {i['file']: i for i in json.load(open(ipath, encoding='utf-8'))['batches']} if os.path.exists(ipath) else {}
 	idx = [dict({'file': fn, 'start': b['start'], 'days': len(b['days'])},
-		**({'gloss': old[fn]['gloss']} if 'gloss' in old.get(fn, {}) else {})) for fn, b in batches(a.out)]
+		**{k: old[fn][k] for k in ('gloss', 'kopfnuss') if k in old.get(fn, {})}) for fn, b in batches(a.out)]
 	write_json(ipath, {'v': 1, 'batches': idx}, indent='\t')
 	print('wrote', out, 'and index.json', flush=True)
 	glosses(a, [name])

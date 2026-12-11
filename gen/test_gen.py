@@ -203,6 +203,65 @@ class Seeds(unittest.TestCase):
 		self.assertTrue({w for d in after for w in list(d['targets']) + d['bonus']} <= set(words))
 
 
+class Kopfnuss(unittest.TestCase):
+	"""gen.py --kopfnuss: the rare words' rules and the boards of puzzles/kopfnuss-*.json (no word
+	of a pool is written here: players read this repository)"""
+	PUZZLES = os.path.join(HERE, '..', 'puzzles')
+
+	def pools(self):
+		return [p for f, p in gen.kn_files(self.PUZZLES)]
+
+	def test_rare_rules(self):
+		for w in ('HAUS', 'KATZE', 'ZEDER'):             # targets: never the rare word
+			self.assertFalse(gen.rare_ok(w), w)
+		self.assertFalse(gen.rare_ok('XYZQ'))           # not in the lexicon
+		rare = [w for w in gen.LEX if gen.rare_ok(w)]
+		self.assertGreater(len(rare), 100)
+		for w in rare:
+			self.assertTrue(4 <= len(w) <= 9 and w in gen.NOUNS and w not in gen.TARGET, w)
+			self.assertLess(gen.LEX[w][0], gen.KN_ZIPF)
+		# kopfnuss-skip.txt: off the pools, though the lexicon's rules would take them
+		for w in gen.KN_SKIP:
+			self.assertFalse(gen.rare_ok(w), w)
+			self.assertTrue(gen.rare_ok(w, skip=False), w)
+
+	def test_rare_meaning(self):
+		ok = gen.rare_gloss_ok
+		self.assertTrue(ok('BAUM', [['Baum', 'Substantiv', ['[1] eine Pflanze']]]))
+		self.assertTrue(ok('STRASSE', [['Straße', 'Substantiv', ['[1] ein Weg']]]))
+		self.assertFalse(ok('BAUM', None))
+		self.assertFalse(ok('BAUM', [['Baum', 'Verb', ['[1] x']]]))                   # no noun
+		self.assertFalse(ok('BÄUME', [['Baum', 'Substantiv', ['[1] x']]]))            # a base form's
+		self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', ['[1] abwertend: x']]]))
+		self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', ['[1] x']], ['Baum', 'Adjektiv', ['[2] abwertend: y']]]))
+		# a people, a nation, a faith: by the first meaning
+		for m in ('[1] Staatsbürger von X', '[1] Einwohner von X', '[1] Angehöriger eines Volkes',
+				'[1] Anhänger des X', '[1] Person, die dem X anhängt', '[1] ein germanischer Volksstamm',
+				'[1] Person, die aus der X stammt'):
+			self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', [m]]]), m)
+		self.assertTrue(ok('BAUM', [['Baum', 'Substantiv', ['[1] Folie aus Zinn', '[2] Einwohner']]]))
+
+	def test_pool_by_the_rules(self):
+		pools = self.pools()
+		self.assertTrue(pools)
+		for p in pools:
+			for b in p['boards']:
+				self.assertTrue(gen.rare_ok(b['rare']), b['nr'])
+				self.assertTrue(gen.rare_gloss_ok(b['rare'], p['gloss'][b['rare']]), b['nr'])
+				self.assertEqual([w for w in b['targets'] if w not in gen.TARGET], [b['rare']])
+		rares = [b['rare'] for p in pools for b in p['boards']]
+		self.assertEqual(len(rares), len(set(rares)))
+
+	def test_same_seed_same_board(self):
+		# a pool's board again from its rare word and seed (the generator's rules unchanged)
+		import hunbonus
+		hunbonus.init(os.path.join(DATA, 'package', 'index'), gen)
+		b = self.pools()[0]['boards'][0]
+		again = gen.kn_board(b['rare'], b['seed'])
+		again.pop('tries')
+		self.assertEqual(again, {k: v for k, v in b.items() if k != 'nr'})
+
+
 class Gloss(unittest.TestCase):
 	import gloss
 

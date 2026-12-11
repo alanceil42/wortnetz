@@ -87,7 +87,8 @@ scan() {	# scan LABEL [dict] < text: every hit line, cut to 160 characters
 }
 file() {	# file PATH LABEL
 	grep -Iq . "$1" 2>/dev/null || return 0	# binary or empty
-	case "$2" in *puzzles/gloss-*.json) scan "$2" dict < "$1" ;; *) scan "$2" < "$1" ;; esac
+	# the explanations are dictionary text (a Kopfnuss pool carries its own): generic patterns only
+	case "$2" in *puzzles/gloss-*.json|*puzzles/kopfnuss-*.json) scan "$2" dict < "$1" ;; *) scan "$2" < "$1" ;; esac
 }
 
 if (($#)); then
@@ -111,7 +112,7 @@ else
 			while IFS= read -r f; do
 				git cat-file -e "$c:$f" 2>/dev/null || continue	# deleted there
 				grep -Iq . < <(git show "$c:$f") || continue	# binary or empty (no pipe: pipefail)
-				case "$f" in puzzles/gloss-*.json) scan "$c:$f" dict ;; *) scan "$c:$f" ;; esac \
+				case "$f" in puzzles/gloss-*.json|puzzles/kopfnuss-*.json) scan "$c:$f" dict ;; *) scan "$c:$f" ;; esac \
 					< <(git show "$c:$f")
 			done < <(git diff-tree --no-commit-id --name-only -r --root "$c" | grep -v '^vendor/' || true)
 		done

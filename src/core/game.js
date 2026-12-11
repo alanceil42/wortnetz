@@ -32,8 +32,34 @@ export function newGame(p, o = {}) {
 		hints: HINTS, hintW: null, hintK: 0,
 		pausedBy: null, solved: false, final: 0, active: 0,
 		replay: !!o.replay,
+		// a Kopfnuss (an extra board, numbered): its hints go back to HINTS on each new day; used
+		// keeps the hints of the days before, hintDay the day of the last reset (YYYY-MM-DD)
+		kopfnuss: kopfnussNo(p.kopfnuss) ?? null, used: 0, hintDay: null,
 		events: [],
 	};
+}
+
+/** a Kopfnuss number: a whole number 1-9999, else undefined */
+export const kopfnussNo = v => (Number.isInteger(v) && v >= 1 && v <= 9999 ? v : undefined);
+
+/** the hints used in this game, on all its days */
+export const hintsUsed = G => G.used + HINTS - G.hints;
+
+/**
+ * A Kopfnuss opened on a day: on a day after its last reset the hints go back to HINTS (the ones
+ * used so far stay counted). A day's board, a solved game: nothing.
+ * @param {string} today YYYY-MM-DD in Berlin
+ * @returns {boolean} whether the hints were reset
+ */
+export function newHintDay(G, today, now = 0) {
+	if (!G.kopfnuss || G.solved || G.hintDay === today) return false;
+	const reset = G.hintDay !== null && G.hints < HINTS;
+	if (reset) {
+		G.used += HINTS - G.hints; G.hints = HINTS;
+		G.events.push({ t: Math.round(activeMs(G, now)), ty: 'hints', day: today });
+	}
+	G.hintDay = today;
+	return reset;
 }
 
 /** active time in ms: the clock while not paused */
@@ -226,6 +252,8 @@ export function restore(snap, p) {
 		found, foundAt, bonus,
 		tries: count(snap.tries, 1e6) ?? 0,
 		hints: count(snap.hints, HINTS) ?? 0,
+		used: count(snap.used, 1e6) ?? 0,
+		hintDay: typeof snap.hintDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(snap.hintDay) ? snap.hintDay : null,
 		pausedBy: typeof snap.pausedBy === 'string' && snap.pausedBy.length <= 20 ? snap.pausedBy : null,
 		events: Array.isArray(snap.events) ? snap.events.filter(isObj).slice(0, EVENTS_MAX) : [],
 	});

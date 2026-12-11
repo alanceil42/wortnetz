@@ -87,6 +87,11 @@ svg.i { width: calc(22 * var(--k)); height: calc(22 * var(--k)); stroke: current
 .badge.zero { background: var(--line); color: var(--muted); }
 /* "Überspringen" grows only to 18 px: beside the name it must fit 390 px at the largest text */
 .hdr .skip { min-height: calc(36 * var(--k)); font-size: min(calc(14 * var(--t)), 18px); flex: none; white-space: nowrap; }
+/* a Kopfnuss's Überspringen on a phone: the logo alone, so "Kopfnuss 12" stays whole; with larger
+   text the buttons wrap to a second row rather than cut it */
+@media (max-width: 600px) { .hdr.kskip .name h1 { display: none; } }
+.hdr.kskip { flex-wrap: wrap; justify-content: flex-end; }
+.hdr.kskip .name, .hdr.kskip .name small { flex-shrink: 0; min-width: auto; overflow: visible; }
 
 /* game bar: archive, clock, rotate, hint */
 .gbar { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px; }
@@ -153,6 +158,9 @@ svg.board.turn { animation: turn .35s ease-out; }
 .chip, .wl .xw { position: relative; }
 .chip::after, .wl .xw::after { content: ''; position: absolute; inset: -6px -3px; }
 .chip.sel, .wl .xw.sel { box-shadow: 0 0 0 2px var(--accent); }
+/* a Kopfnuss's rare word: outlined inside (the ring outside is the open explanation's) */
+.chip.rare { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); }
+.chip.rare.sel { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 2px var(--accent); }
 
 /* cards: the first run, the end of the boards */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -263,6 +271,19 @@ td.n { color: var(--muted); width: 1.5em; }
 .gloss .src { margin: 4px 0 0; font-size: calc(12 * var(--t)); color: var(--muted); }
 .gloss a { color: inherit; }
 .gcard { margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); text-align: left; -webkit-user-select: text; user-select: text; }
+/* the rare word's meaning on a Kopfnuss's end screen, open; the card for the next Kopfnuss */
+.rarecard { padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; -webkit-user-select: text; user-select: text; }
+#end .rarecard > h3 { margin: 0; }
+.rarecard .rw { font-size: calc(20 * var(--t)); font-weight: 800; }
+.kcard { background: var(--accent-soft); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.khead { display: flex; align-items: baseline; gap: 8px; }
+.khead h2 { margin: 0; font-size: calc(18 * var(--t)); font-weight: 800; }
+.khead span { color: var(--muted); font-size: calc(14 * var(--t)); }
+.kcard p { margin: 0; }
+.kbtn { border-color: var(--accent); color: var(--accent); }
+.kbtns { display: flex; gap: 10px; }
+.kbtns .btn { flex: 1; }
+.sheet h3.arch { margin: 4px 0 -8px; font-size: calc(13 * var(--t)); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
 #end .gcard > h3 { margin: 0 0 4px; font-size: calc(16 * var(--t)); letter-spacing: .04em; color: var(--ink); text-transform: none; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .btns .btn { flex: 1 1 8em; }
