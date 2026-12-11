@@ -219,9 +219,8 @@ class Kopfnuss(unittest.TestCase):
 		self.assertGreater(len(rare), 100)
 		for w in rare:
 			self.assertTrue(4 <= len(w) <= 9 and w in gen.NOUNS and w not in gen.TARGET, w)
-			self.assertLess(gen.LEX[w][0], gen.NOUN_FLOOR + 0.3)
+			self.assertLess(gen.LEX[w][0], gen.KN_ZIPF)
 		# kopfnuss-skip.txt: off the pools, though the lexicon's rules would take them
-		self.assertTrue(gen.KN_SKIP)
 		for w in gen.KN_SKIP:
 			self.assertFalse(gen.rare_ok(w), w)
 			self.assertTrue(gen.rare_ok(w, skip=False), w)
@@ -235,6 +234,12 @@ class Kopfnuss(unittest.TestCase):
 		self.assertFalse(ok('BÄUME', [['Baum', 'Substantiv', ['[1] x']]]))            # a base form's
 		self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', ['[1] abwertend: x']]]))
 		self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', ['[1] x']], ['Baum', 'Adjektiv', ['[2] abwertend: y']]]))
+		# a people, a nation, a faith: by the first meaning
+		for m in ('[1] Staatsbürger von X', '[1] Einwohner von X', '[1] Angehöriger eines Volkes',
+				'[1] Anhänger des X', '[1] Person, die dem X anhängt', '[1] ein germanischer Volksstamm',
+				'[1] Person, die aus der X stammt'):
+			self.assertFalse(ok('BAUM', [['Baum', 'Substantiv', [m]]]), m)
+		self.assertTrue(ok('BAUM', [['Baum', 'Substantiv', ['[1] Folie aus Zinn', '[2] Einwohner']]]))
 
 	def test_pool_by_the_rules(self):
 		pools = self.pools()

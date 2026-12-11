@@ -166,7 +166,7 @@ for i in sorted(idx, key=lambda i: i['start']):
 		if set(t2) != set(d['targets']) or e2 != edges: fail(f'{tag}: targets or lines are not what the board traces')
 		if len(nodes) < 16 or not 12 <= len(d['targets']) <= 16 or max(map(len, d['targets'])) < 7:
 			fail(f'{tag}: not a full board (16 letters, 12-16 targets, one of 7+)')
-		if len(edges) < gen.KN_LINES or gen.draft3(edges, paths) <= gen.HARD_CAP:
+		if not gen.KN_LINES <= len(edges) <= gen.KN_MAXLINES or gen.draft3(edges, paths) <= gen.KN_CAP:
 			fail(f'{tag}: not hard ({len(edges)} lines, expected {gen.draft3(edges, paths):.0f} s)')
 		odd = [w for w in d['targets'] if w != r and w not in gen.TARGET]
 		if odd: fail(f'{tag}: {len(odd)} targets beside the rare word are no targets now')

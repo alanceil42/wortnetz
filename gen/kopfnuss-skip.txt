@@ -1,7 +1,6 @@
-# Words never a Kopfnuss's rare word (gen.py --kopfnuss), still words on any board: the members
-# of a people, a nation or a faith teach little as the one word to learn. One per line, # comments.
-BASKE
-GOTE
-SEKTIERER
-SUNNIT
-TAIWANER
+# Words never a Kopfnuss's rare word (gen.py --kopfnuss), still words on any board: one that
+# reads badly though the rules take it. One per line, # comments. The members of a people, a
+# nation or a faith stay out by their meaning (gen.py KN_PEOPLE).
+FRESKE	# its meaning carries the dump's reference lines
+MEGÄRE	# demeaning, though not marked so
+PÄDERAST

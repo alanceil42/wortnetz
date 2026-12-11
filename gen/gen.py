@@ -29,7 +29,9 @@
 #   wrote (needs the Wiktionary dump in --data)
 # 0.7: --kopfnuss: a pool of hard extra boards per batch, each with one rare noun whose meaning
 #   the page shows at the end (puzzles/kopfnuss-<start>.json, its explanations inside);
-#   kopfnuss-skip.txt keeps words out (peoples, nations, followers of a faith)
+#   kopfnuss-skip.txt keeps words out (peoples, nations, followers of a faith); after the first
+#   two on a test instance went too easy: rarer words (under KN_ZIPF, the name test lifted: the
+#   meaning's "Substantiv" keeps names out), over KN_CAP, KN_LINES to KN_MAXLINES lines
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -789,25 +791,31 @@ def redo(a, dates):
 # ---------- Kopfnüsse: hard extra boards, each with one rare word ----------
 KN_COUNT = 60        # Kopfnüsse per year batch
 KN_TRIES = 2000      # tries per rare word; the first hard board is taken
-KN_LINES = 21        # a Kopfnuss has at least this many lines, and draft3 over HARD_CAP
+KN_LINES = 21        # a Kopfnuss has KN_LINES to KN_MAXLINES lines (more get frustrating), and
+KN_MAXLINES = 22     # draft3 over KN_CAP
+KN_CAP = 350         # s: a fair share of the rare words still finds such a board (about 60 %)
+KN_ZIPF = 1.5        # a rare word is under this Zipf: the first pool's words, just under the
+                     # target floor, were too easy
+KN_PEOPLE = re.compile(r'^(?:\[[^\]]*\] )?(?:Staatsbürger|Einwohner|Bewohner|Angehörige|Anhänger)|anhängt|Volksstamm|^(?:\[[^\]]*\] )?Person, die aus .* stammt')
 
 
 def rare_ok(w, skip=True):
 	"""a rare word for a Kopfnuss by the lexicon: a simple noun of 4-9 letters that the frequency
-	list has but under the target floor (NOUN_FLOOR, 4 letters 0.3 more), and nothing that keeps a
-	word off the boards; not in kopfnuss-skip.txt (skip=False ignores it). Its meaning is the other
-	half (rare_gloss_ok)."""
+	list has but under KN_ZIPF, and nothing that keeps a word off the boards; not in
+	kopfnuss-skip.txt (skip=False ignores it). Its meaning is the other half (rare_gloss_ok): no
+	name test here, most rare nouns have a name's inflection flags, and a name has no "Substantiv"."""
 	if w not in LEX or not 4 <= len(w) <= 9 or w in TARGET or skip and w in KN_SKIP: return False
 	z = LEX[w][0]
-	return (0 < z < NOUN_FLOOR + (0.3 if len(w) == 4 else 0) and w in NOUNS and form_ok(w)
-		and not bad(w) and w not in STOP and not namelike(w))
+	return 0 < z < KN_ZIPF and w in NOUNS and form_ok(w) and not bad(w) and w not in STOP
 
 
 def rare_gloss_ok(w, expl):
 	"""its explanation (gloss.py's form, after gloss-fix.txt): the first entry the word's own and a
-	noun, with a meaning; nothing marked derogatory"""
+	noun, with a meaning; nothing marked derogatory; not the member of a people, a nation or a
+	faith (KN_PEOPLE on the first meaning: they teach little as the one word to learn)"""
 	import gloss
 	if not expl or gloss.key(expl[0][0]) != w or expl[0][1] != 'Substantiv' or not expl[0][2]: return False
+	if KN_PEOPLE.search(expl[0][2][0]): return False
 	return not any('abwertend' in m for e in expl for m in e[2])
 
 
@@ -823,8 +831,8 @@ def kn_files(out):
 
 def kn_board(rare, seed):
 	"""the first hard board with rare placed second, in at most KN_TRIES tries: 12-16 targets
-	(every target word of the lexicon on it, and rare), all 16 letters, one target of 7+, KN_LINES
-	lines or more, the page's expected time over HARD_CAP. None when there is none."""
+	(every target word of the lexicon on it, and rare), all 16 letters, one target of 7+, KN_LINES to
+	KN_MAXLINES lines, the page's expected time over KN_CAP. None when there is none."""
 	rng = random.Random(seed)
 	for t in range(KN_TRIES):
 		b = build(rng, rng.choice(SEEDS), rare)
@@ -832,8 +840,8 @@ def kn_board(rare, seed):
 		letters, edges = b
 		edges, targets, bonus, nodes = evaluate(letters, edges, {rare})
 		if rare not in targets or len(nodes) < N * N or not 12 <= len(targets) <= 16: continue
-		if max(len(w) for w in targets) < 7 or len(edges) < KN_LINES: continue
-		if draft3(edges, targets) <= HARD_CAP: continue
+		if max(len(w) for w in targets) < 7 or not KN_LINES <= len(edges) <= KN_MAXLINES: continue
+		if draft3(edges, targets) <= KN_CAP: continue
 		bonus = bonus_words(letters, edges, targets, bonus)
 		return {
 			'id': board_id(letters, edges), 'seed': seed, 'tries': t + 1, 'rare': rare,
