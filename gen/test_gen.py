@@ -289,14 +289,15 @@ class Kopfnuss(unittest.TestCase):
 
 	def test_same_seed_same_board(self):
 		# a pool's board again from its rare word and seed: the newest one made (a redone board, once
-		# a list change made the first ones' fill words differ)
+		# a list change made the first ones' fill words differ; any later list change needs that
+		# board redone again, or another try wins)
 		import hunbonus
 		hunbonus.init(os.path.join(DATA, 'package', 'index'), gen)
 		boards = self.pools()[-1]['boards']
 		b = max(boards, key=lambda b: (b.get('redo', 0), -b['nr']))
 		again = gen.kn_board(b['rare'], b['seed'])
 		again.pop('tries')
-		self.assertEqual(again, {k: v for k, v in b.items() if k != 'nr'})
+		self.assertEqual(again, {k: v for k, v in b.items() if k not in ('nr', 'redo')})
 
 
 class Gloss(unittest.TestCase):
@@ -366,8 +367,8 @@ class Gloss(unittest.TestCase):
 		g = json.load(open(os.path.join(puz, 'gloss-2026-11-30.json'), encoding='utf-8'))['words']
 		T = {w for d in b['days'] for w in d['targets']}
 		B = {w for d in b['days'] for w in d['bonus']} - T
-		self.assertGreaterEqual(sum(1 for w in T if g[w]), 2137)
-		self.assertGreaterEqual(sum(1 for w in B if g[w]), 3480)
+		self.assertGreaterEqual(sum(1 for w in T if g[w]), 2189)
+		self.assertGreaterEqual(sum(1 for w in B if g[w]), 3387)
 
 
 class Preview(unittest.TestCase):
