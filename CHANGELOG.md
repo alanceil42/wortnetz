@@ -7,6 +7,10 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+## 0.8 - 2026-12-12
+
+New puzzles: more boards where one word hides inside others.
+
 - New puzzles from 2026-12-13: more boards where one word turns up inside several others. The
   days already played stay as they were.
 - Some everyday nouns that are also names now count: a few as targets, more as bonus words.
