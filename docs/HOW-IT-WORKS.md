@@ -118,7 +118,8 @@ and the private never-list keep words out entirely; bonusonly.txt keeps a word a
 A board starts from a theme group and a seed word, then places more words where they reuse
 letters, until all 16 cells are full. Then every word the lines allow is traced; targets and
 bonus words are what the lexicon says. The best of a fixed number of tries wins (about 14
-targets, several families, a long headline, a few bonus words); a board whose expected time is
+targets, several families, a word found inside several other targets, a long headline, a few
+bonus words); a board whose expected time is
 over 1.5 x the year's median is never kept. A seed always gives the same
 board. No headline and no pair of theme words comes twice across all batches. check.py proves
 a batch against the lists as they are today; words.py lists every word of a batch for reading.
