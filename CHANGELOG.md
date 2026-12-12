@@ -7,6 +7,10 @@ that are not released yet collect under "Unreleased".
 
 ## Unreleased
 
+- New puzzles from 2026-12-13: more boards where one word turns up inside several others. The
+  days already played stay as they were.
+- Some everyday nouns that are also names now count: a few as targets, more as bonus words.
+
 ## 0.7 - 2026-12-11
 
 Kopfnüsse: hard extra boards, each with a rare word to learn.

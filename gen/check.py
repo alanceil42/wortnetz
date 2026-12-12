@@ -8,7 +8,8 @@
 #   holding every target and bonus word, at most GLOSS_KB gzip
 # - from gen.CAP_FROM on, no board's expected time (the page's formula) over gen.HARD_CAP
 # - days before gen/rules-from.txt's date (and 0.1's batch) were made under older rules and stay
-#   as played: their dates, headlines and theme pairs are checked, their words only reported
+#   as played: their dates, headlines and theme pairs are checked, their words only reported; so
+#   are the Kopfnüsse before gen.KN_RULES_FROM: a word now a target on them is reported
 # - --bonus (about 5 minutes): every bonus list from the rules date on is what today's lists give
 #   (after a list change, gen.py --rebonus brings them in step)
 #	python3 gen/check.py [puzzles/batch-*.json ...] [--data ../wortnetz-private/gen] [--bonus]
@@ -163,7 +164,10 @@ for i in sorted(idx, key=lambda i: i['start']):
 		if d['id'] != gen.board_id(d['letters'], edges): fail(f'{tag}: id is not the board\'s')
 		paths = {w: x['paths'] for w, x in d['targets'].items()}
 		e2, t2, b2, nodes = gen.evaluate(d['letters'], edges, {r})
-		if set(t2) != set(d['targets']) or e2 != edges: fail(f'{tag}: targets or lines are not what the board traces')
+		played = d.get('nr', 0) < gen.KN_RULES_FROM     # as played: under older lists, words reported only
+		if set(t2) != set(d['targets']) or e2 != edges:
+			if played: notes += 1
+			else: fail(f'{tag}: targets or lines are not what the board traces')
 		if len(nodes) < 16 or not 12 <= len(d['targets']) <= 16 or max(map(len, d['targets'])) < 7:
 			fail(f'{tag}: not a full board (16 letters, 12-16 targets, one of 7+)')
 		if not gen.KN_LINES <= len(edges) <= gen.KN_MAXLINES or gen.draft3(edges, paths) <= gen.KN_CAP:
@@ -179,6 +183,6 @@ for i in sorted(idx, key=lambda i: i['start']):
 	if kb > GLOSS_KB: fail(f'{k}: {kb:.0f} KB gzip, over {GLOSS_KB} KB')
 	print(f"{k}: {len(pool.get('boards', []))} Kopfnüsse checked")
 
-if notes: print(f"note: {notes} targets of days as played would not be targets under today's rules")
+if notes: print(f"note: {notes} targets of days and Kopfnüsse as played differ under today's rules")
 print('check:', 'FAILED' if bad else 'OK', bad, 'problems')
 sys.exit(1 if bad else 0)

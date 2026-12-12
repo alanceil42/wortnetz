@@ -203,6 +203,41 @@ class Seeds(unittest.TestCase):
 		self.assertTrue({w for d in after for w in list(d['targets']) + d['bonus']} <= set(words))
 
 
+class Cores(unittest.TestCase):
+	def test_core(self):
+		# targets holding the word, plus those holding it not at their start
+		self.assertEqual(gen.core(['POST', 'POSTEN', 'VORPOSTEN', 'APOSTEL', 'HAUS']), 5)
+		self.assertEqual(gen.core(['HAUS', 'HAUSTÜR', 'BAUM']), 1)
+		self.assertEqual(gen.core(['HAUS', 'BAUM']), 0)
+
+	def test_score_rewards_a_core(self):
+		base = ['HAUS', 'BAUM', 'TIER', 'MAUS', 'LAMPE', 'STUHL', 'TISCH']
+		a = gen.score(base + ['POST', 'POSTEN', 'APOSTEL'], {})
+		b = gen.score(base + ['POST', 'RAST', 'KISTE'], {})
+		self.assertEqual(a - b, gen.CORE_W * 3)            # the core's 3 points (POSTEN, APOSTEL: families of their own)
+
+	def test_redo_jobs(self):
+		# days in parallel: no headline or theme pair twice, and a second run gives the same boards
+		import json, shutil, tempfile
+		out = tempfile.mkdtemp()
+		env = dict(os.environ, MAX_TRIES='100')
+		g = [sys.executable, os.path.join(HERE, 'gen.py'), '--data', DATA]
+		subprocess.run(g + ['--out', out, '--days', '4', '--start', '2030-04-01'], capture_output=True, env=env, check=True)
+		days = '2030-04-01,2030-04-02,2030-04-03,2030-04-04'
+		ids = []
+		for k in range(2):
+			o = tempfile.mkdtemp(); shutil.rmtree(o); shutil.copytree(out, o)
+			r = subprocess.run(g + ['--out', o, '--redo', days, '--jobs', '2'], capture_output=True, text=True, env=env, check=True)
+			self.assertIn('round 1: 4 days', r.stdout)
+			after = json.load(open(os.path.join(o, 'batch-2030-04-01.json'), encoding='utf-8'))['days']
+			self.assertEqual([d['redo'] for d in after], [1] * 4)
+			self.assertEqual(len({d['headline'] for d in after}), 4)
+			pairs = [p for d in after for p in gen.pairs_of(d['theme']['words'])]
+			self.assertEqual(len(pairs), len(set(pairs)))
+			ids.append([d['id'] for d in after])
+		self.assertEqual(ids[0], ids[1])
+
+
 class Kopfnuss(unittest.TestCase):
 	"""gen.py --kopfnuss: the rare words' rules and the boards of puzzles/kopfnuss-*.json (no word
 	of a pool is written here: players read this repository)"""
@@ -253,10 +288,12 @@ class Kopfnuss(unittest.TestCase):
 		self.assertEqual(len(rares), len(set(rares)))
 
 	def test_same_seed_same_board(self):
-		# a pool's board again from its rare word and seed (the generator's rules unchanged)
+		# a pool's board again from its rare word and seed: the newest one made (a redone board, once
+		# a list change made the first ones' fill words differ)
 		import hunbonus
 		hunbonus.init(os.path.join(DATA, 'package', 'index'), gen)
-		b = self.pools()[0]['boards'][0]
+		boards = self.pools()[-1]['boards']
+		b = max(boards, key=lambda b: (b.get('redo', 0), -b['nr']))
 		again = gen.kn_board(b['rare'], b['seed'])
 		again.pop('tries')
 		self.assertEqual(again, {k: v for k, v in b.items() if k != 'nr'})

@@ -32,6 +32,9 @@
 #   kopfnuss-skip.txt keeps words out (peoples, nations, followers of a faith); after the first
 #   two on a test instance went too easy: rarer words (under KN_ZIPF, the name test lifted: the
 #   meaning's "Substantiv" keeps names out), over KN_CAP, KN_LINES to KN_MAXLINES lines
+# 0.8: word cores: score() rewards a target found inside several others (core()); --redo --jobs N
+#   makes the days in N processes; --kopfnuss-redo makes new boards for Kopfnüsse with the same
+#   rare word; --rebonus also refreshes the Kopfnuss pools from KN_RULES_FROM
 # 0.2.4: --rebonus: a list change that only adds bonus words refreshes every day's bonus list in
 #   place (boards and ids unchanged); --redo alone left them on the days it didn't touch
 #
@@ -505,6 +508,24 @@ def evaluate(letters, edges, extra=()):
 	return edges, targets, bonus, nodes
 
 
+CORE_W = 4           # score per word of a board's word core, up to CORE_CAP: over a year, 56 % of
+CORE_CAP = 5         # the days get one (3 points: 45 %; none: 16 %)
+
+
+def core(targets):
+	"""the board's biggest word core: for one target a, the targets holding a, plus those holding it
+	not at their start (POST in POSTEN, VORPOSTEN, APOSTEL: 3 + 2 = 5). The family term (first five
+	letters) misses a word inside another."""
+	ts = list(targets)
+	best = 0
+	for a in ts:
+		k = 0
+		for b in ts:
+			if b != a and a in b: k += 1 if b.startswith(a) else 2
+		best = max(best, k)
+	return best
+
+
 def score(targets, bonus):
 	fams = {}
 	for w in targets: fams[family(w)] = fams.get(family(w), 0) + 1
@@ -512,7 +533,8 @@ def score(targets, bonus):
 	n7 = sum(1 for w in targets if len(w) >= 7)
 	head = max(len(w) for w in targets)
 	return (- 6 * abs(len(targets) - 14) - 5 * max(0, n7 - 3) + (4 if head >= 9 else 0)
-		+ 2 * min(len(bonus), 6) + 3 * len(fams) - 4 * max(0, big - len(targets) // 3))
+		+ 2 * min(len(bonus), 6) + 3 * len(fams) - 4 * max(0, big - len(targets) // 3)
+		+ CORE_W * min(core(targets), CORE_CAP))
 
 
 def page_fam(w):
@@ -724,14 +746,79 @@ def rebonus(a):
 		write_json(os.path.join(a.out, fn), batch, separators=(',', ':'))
 		print(f'wrote {fn}: {days} days changed, {added} bonus words added, {removed} removed', flush=True)
 		written.append(fn)
+	# the Kopfnuss pools from KN_RULES_FROM on, the same way
+	for fn, pool in kn_files(a.out):
+		changed = 0
+		for b in pool['boards']:
+			if b['nr'] < KN_RULES_FROM: continue
+			edges = {tuple(e) for e in b['edges']}
+			found = trace(b['letters'], edges)
+			t = set(b['targets'])
+			if {w for w in found if w in TARGET or w == b['rare']} != t:
+				sys.exit(f"gen.py --rebonus: Kopfnuss Nr. {b['nr']}: the targets changed; --kopfnuss-redo it first")
+			new = sorted(bonus_words(b['letters'], edges, t, {w: p for w, p in found.items() if w not in t}))
+			if set(new) != set(b['bonus']): changed += 1
+			b['bonus'] = new
+		write_json(os.path.join(a.out, fn), pool, separators=(',', ':'))
+		print(f'wrote {fn}: {changed} Kopfnüsse changed', flush=True)
+		if pool['batch'] not in written: written.append(pool['batch'])
 	glosses(a, written)
+
+
+def redo_day(batch, d, avoid, pairs, longs):
+	"""a new board for day d of batch (see redo), avoiding the headlines and theme pairs given"""
+	groups = {g[0]: g for g in THEMES}
+	day = datetime.date.fromisoformat(d['date'])
+	n = d.get('redo', 0) + 1
+	seed = int(hashlib.sha1(f"{batch['seed']}-{day}-redo{n}".encode()).hexdigest()[:8], 16)
+	g = groups.get(d.get('theme', {}).get('group'))
+	b = None
+	if g and d.get('easy'):
+		# the same headline if it is still fine, else other compounds in a seeded order, at most 20
+		rest = [w for w in longs if w != d['headline']]
+		random.Random(seed).shuffle(rest)
+		attempts = 0
+		for w in ([d['headline']] if d['headline'] in longs else []) + rest:
+			parts = split_compound(w)
+			if w in avoid or not parts: continue
+			fit = [x for x in easy_words(g, w) if x not in parts[::2]] + [x for x in g[2] if x in parts[::2]]
+			if len(fit) < 2: continue
+			attempts += 1
+			b, tries, kept, dt = board(seed, g, avoid | set(parts[::2]), pairs, headline=w, place_words=fit)
+			if b or attempts >= 20: break
+	for gg in ([g] if g else []) + [x for x in THEMES if x is not g and in_window(x[1], day) and len(x[2]) >= 2]:
+		if b: break
+		for s2 in range(seed, seed + 3):
+			b, tries, kept, dt = board(s2, gg, avoid, pairs)
+			if b: break
+	if not b: return None
+	b['date'] = d['date']; b['redo'] = n
+	return b
+
+
+def clashes(b, avoid, pairs):
+	"""a redone board that takes a headline or theme pair already used (a day redone in parallel
+	could not see the others); only what redo_day itself avoids, or a day could never settle"""
+	return b['headline'] in avoid or bool(pairs_of(b['theme']['words']) & pairs)
+
+
+_JOB = None
+
+
+def _redo_job(i):
+	batch, old, avoid, pairs, longs = _JOB
+	return i, redo_day(batch, old[i], avoid, pairs, longs)
 
 
 def redo(a, dates):
 	"""new boards for the given days only, inside their batch (after a list fix: every other
 	day keeps its board and id). A redone day keeps its theme group (and an easy day its
 	headline when that still works) and avoids every other day's headline and theme pairs in
-	all batches; its seed is the day's seed with the redo count, recorded as 'redo'"""
+	all batches; its seed is the day's seed with the redo count, recorded as 'redo'.
+	--jobs N: the days in N processes, in rounds. Each round makes its days seeing every day
+	settled so far; then, in date order, a day whose headline or theme pair an earlier day of the
+	round took goes to the next round, the others are settled (the first always is). The same
+	seeds and rules, so a second run gives the same boards."""
 	import hunbonus
 	all_b = batches(a.out)
 	want = set(dates)
@@ -748,41 +835,43 @@ def redo(a, dates):
 			if d.get('theme'): pairs |= pairs_of(d['theme']['words'])
 	longs = [w for w, z in long_compounds(hunbonus.D) if len(w) <= 12]   # the lexicon stops at 12 letters
 	for w, z in long_compounds(hunbonus.D): HEADZ[w] = z
-	groups = {g[0]: g for g in THEMES}
-	for i, d in enumerate(batch['days']):
-		if d['date'] not in want: continue
-		day = datetime.date.fromisoformat(d['date'])
-		n = d.get('redo', 0) + 1
-		seed = int(hashlib.sha1(f"{batch['seed']}-{day}-redo{n}".encode()).hexdigest()[:8], 16)
-		g = groups.get(d.get('theme', {}).get('group'))
-		b = None
-		if g and d.get('easy'):
-			# the same headline if it is still fine, else other compounds in a seeded order, at most 20
-			rest = [w for w in longs if w != d['headline']]
-			random.Random(seed).shuffle(rest)
-			attempts = 0
-			for w in ([d['headline']] if d['headline'] in longs else []) + rest:
-				parts = split_compound(w)
-				if w in avoid or not parts: continue
-				fit = [x for x in easy_words(g, w) if x not in parts[::2]] + [x for x in g[2] if x in parts[::2]]
-				if len(fit) < 2: continue
-				attempts += 1
-				b, tries, kept, dt = board(seed, g, avoid | set(parts[::2]), pairs, headline=w, place_words=fit)
-				if b or attempts >= 20: break
-		for gg in ([g] if g else []) + [x for x in THEMES if x is not g and in_window(x[1], day) and len(x[2]) >= 2]:
-			if b: break
-			for s2 in range(seed, seed + 3):
-				b, tries, kept, dt = board(s2, gg, avoid, pairs)
-				if b: break
-		if not b: sys.exit(f'{day}: no board for the redo')
-		b['date'] = d['date']; b['redo'] = n
+	idx = [i for i, d in enumerate(batch['days']) if d['date'] in want]
+	old = {i: batch['days'][i] for i in idx}
+
+	def settle(i, b):
+		d = old[i]
 		batch['days'][i] = b
 		avoid.add(b['headline'])
-		if b['easy']: avoid |= set(split_compound(b['headline'])[::2])
-		pairs |= pairs_of(b['theme']['words'])
-		print(f"{day} redo {n}: {d['id']} -> {b['id']}{' easy' if b['easy'] else ''} [{b['theme']['group']}: "
+		if b['easy']: avoid.update(split_compound(b['headline'])[::2])
+		pairs.update(pairs_of(b['theme']['words']))
+		print(f"{d['date']} redo {b['redo']}: {d['id']} -> {b['id']}{' easy' if b['easy'] else ''} [{b['theme']['group']}: "
 			f"{' '.join(b['theme']['words'])}] {len(b['targets'])} targets | "
 			+ ' '.join(sorted(b['targets'], key=lambda w: (-len(w), w))), flush=True)
+
+	if a.jobs <= 1:
+		for i in idx:
+			b = redo_day(batch, old[i], avoid, pairs, longs)
+			if not b: sys.exit(f"{old[i]['date']}: no board for the redo")
+			settle(i, b)
+	else:
+		import multiprocessing
+		global _JOB
+		todo, rnd = idx, 0
+		while todo:
+			rnd += 1
+			_JOB = (batch, old, frozenset(avoid), frozenset(pairs), longs)
+			done = {}
+			with multiprocessing.get_context('fork').Pool(min(a.jobs, len(todo))) as pool:
+				for i, b in pool.imap_unordered(_redo_job, todo):
+					if not b: sys.exit(f"{old[i]['date']}: no board for the redo")
+					done[i] = b
+			nxt = []
+			for i in todo:
+				if clashes(done[i], avoid, pairs): nxt.append(i)
+				else: settle(i, done[i])
+			print(f'round {rnd}: {len(todo)} days, {len(nxt)} to the next round (a headline or theme pair taken)', flush=True)
+			if len(nxt) == len(todo): sys.exit(f'gen.py --redo: round {rnd} settled no day')
+			todo = nxt
 	write_json(os.path.join(a.out, fn), batch, separators=(',', ':'))
 	print('wrote', fn, flush=True)
 	glosses(a, [fn])
@@ -796,6 +885,8 @@ KN_MAXLINES = 22     # draft3 over KN_CAP
 KN_CAP = 350         # s: a fair share of the rare words still finds such a board (about 60 %)
 KN_ZIPF = 1.5        # a rare word is under this Zipf: the first pool's words, just under the
                      # target floor, were too easy
+KN_RULES_FROM = 4    # the first Kopfnuss the word rules hold for (check.py, --rebonus): players go
+                     # through a pool in order, and the ones before it were played under older lists
 KN_PEOPLE = re.compile(r'^(?:\[[^\]]*\] )?(?:Staatsbürger|Einwohner|Bewohner|Angehörige|Anhänger)|anhängt|Volksstamm|^(?:\[[^\]]*\] )?Person, die aus .* stammt')
 
 
@@ -905,6 +996,34 @@ def kopfnuss(a, count):
 	glosses(a, [fn])     # the pool's explanations, with its batch's
 
 
+def kopfnuss_redo(a, nrs):
+	"""new boards for these Kopfnüsse (after a list change made a word on them a target): the same
+	rare word and rules, the seed with the redo count, recorded as 'redo'; the number stays"""
+	want = set(nrs)
+	for fn, pool in kn_files(a.out):
+		batch = dict(batches(a.out))[pool['batch']]
+		for i, b in enumerate(pool['boards']):
+			if b['nr'] not in want: continue
+			want.discard(b['nr'])
+			if b['nr'] < KN_RULES_FROM: sys.exit(f"gen.py --kopfnuss-redo: Nr. {b['nr']} was played (KN_RULES_FROM)")
+			w = b['rare']
+			if not rare_ok(w): sys.exit(f"gen.py --kopfnuss-redo: Nr. {b['nr']}'s rare word is no longer one")
+			n = b.get('redo', 0) + 1
+			seed = int(hashlib.sha1(f"{batch['seed']}-kopfnuss-{w}-redo{n}".encode()).hexdigest()[:8], 16)
+			nb = kn_board(w, seed)
+			if not nb: sys.exit(f"gen.py --kopfnuss-redo: Nr. {b['nr']}: no hard board in {KN_TRIES} tries")
+			tries = nb.pop('tries')
+			nb['nr'] = b['nr']; nb['redo'] = n
+			pool['boards'][i] = nb
+			print(f"Nr. {nb['nr']} redo {n}: {b['id']} -> {nb['id']}, {len(nb['targets'])} targets, {len(nb['edges'])} lines, "
+				f"{draft3({tuple(e) for e in nb['edges']}, {x: t['paths'] for x, t in nb['targets'].items()}):.0f} s, "
+				f"{tries} tries", flush=True)
+		write_json(os.path.join(a.out, fn), pool, separators=(',', ':'))
+		print('wrote', fn, flush=True)
+		glosses(a, [pool['batch']])
+	if want: sys.exit(f'gen.py --kopfnuss-redo: no Kopfnuss {sorted(want)}')
+
+
 def glosses(a, files):
 	"""the word explanations of the batches just written (gloss.py), so they never lag behind"""
 	import gloss
@@ -928,9 +1047,11 @@ def main():
 	ap.add_argument('--board', type=int, help='probe: one themed board with this seed, printed')
 	ap.add_argument('--theme', help="the probe's theme group (default: one picked by the seed)")
 	ap.add_argument('--redo', help='YYYY-MM-DD,...: new boards for these days only, in their batch')
+	ap.add_argument('--jobs', type=int, default=1, help='with --redo: days in this many processes')
 	ap.add_argument('--rebonus', action='store_true', help="every day's bonus list by today's rules, boards unchanged")
 	ap.add_argument('--kopfnuss', type=int, metavar='N', help=f'the Kopfnuss pool of a batch: N boards (a year: {KN_COUNT})')
 	ap.add_argument('--batch', help='with --kopfnuss: the batch file (default: the last)')
+	ap.add_argument('--kopfnuss-redo', metavar='NR,...', help='new boards for these Kopfnüsse, the same rare words')
 	a = ap.parse_args()
 	load(a.data)
 	sys.path.insert(0, HERE)
@@ -944,6 +1065,9 @@ def main():
 		return
 	if a.kopfnuss:
 		kopfnuss(a, a.kopfnuss)
+		return
+	if a.kopfnuss_redo:
+		kopfnuss_redo(a, [int(s) for s in a.kopfnuss_redo.split(',') if s.strip()])
 		return
 	if a.board is not None:
 		groups = [g for g in THEMES if len(g[2]) >= 2]
